@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Posture Monitor - Advanced Dashboard</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #f5f7fa;
+            color: #2d3748;
+            padding: 0;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        .header {
+            background: #1e40af;
+            padding: 18px 20px;
+            text-align: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            color: white;
+        }
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+        .connection-status {
+            display: inline-block;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            margin-top: 8px;
+            font-weight: 500;
+        }
+        .connected { background: #10b981; color: white; }
+        .disconnected { background: #ef4444; color: white; }
+        
+        .tabs {
+            display: flex;
+            background: #ffffff;
+            padding: 12px;
+            gap: 8px;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            border-bottom: 2px solid #e5e7eb;
+        }
+        .tab {
+            flex: 1;
+            min-width: 100px;
+            padding: 14px 18px;
+            background: #f3f4f6;
+            border: 2px solid transparent;
+            border-radius: 12px;
+            color: #6b7280;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            white-space: nowrap;
+        }
+        .tab.active {
+            background: #1e40af;
+            color: white;
+            box-shadow: 0 4px 8px rgba(30, 64, 175, 0.3);
+            border-color: #1e40af;
+        }
+        .tab-content {
+            display: none;
+            padding: 20px;
+            animation: fadeIn 0.3s;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .card {
+            background: #ffffff;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 16px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            border: 1px solid #e5e7eb;
+        }
+        .card h3 {
+            margin-bottom: 18px;
+            font-size: 18px;
+            font-weight: 700;
+            color: #1f2937;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .posture-display {
+            font-size: 64px;
+            font-weight: 800;
+            text-align: center;
+            margin: 24px 0;
+            letter-spacing: 2px;
+        }
+        .correct { color: #059669; }
+        .wrong { color: #dc2626; }
+        
+        .confidence-bar {
+            width: 100%;
+            height: 40px;
+            background: #e5e7eb;
+            border-radius: 20px;
+            overflow: hidden;
+            margin: 18px 0;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+            border: 2px solid #d1d5db;
+        }
+        .confidence-fill {
+            height: 100%;
+            background: #10b981;
+            transition: width 0.5s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 700;
+            font-size: 15px;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 14px;
+            margin-top: 18px;
+        }
+        .stat-item {
+            background: #f9fafb;
+            padding: 18px;
+            border-radius: 14px;
+            text-align: center;
+            border: 2px solid #e5e7eb;
+            transition: all 0.3s;
+        }
+        .stat-item:hover {
+            border-color: #1e40af;
+            box-shadow: 0 4px 12px rgba(30, 64, 175, 0.15);
+        }
+        .stat-label {
+            font-size: 11px;
+            color: #6b7280;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            font-weight: 600;
+        }
+        .stat-value {
+            font-size: 28px;
+            font-weight: 800;
+            color: #1f2937;
+        }
+        
+        .alarm-banner {
+            background: #dc2626;
+            padding: 22px;
+            border-radius: 14px;
+            text-align: center;
+            animation: pulse 2s infinite;
+            box-shadow: 0 4px 16px rgba(220, 38, 38, 0.3);
+            border: 3px solid #991b1b;
+            color: white;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.95; transform: scale(1.01); }
+        }
+        
+        .disease-item {
+            background: #f9fafb;
+            padding: 18px;
+            border-radius: 14px;
+            margin-bottom: 14px;
+            border-left: 5px solid;
+            border: 2px solid #e5e7eb;
+            transition: all 0.3s;
+        }
+        .disease-item:hover {
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .disease-item.high { 
+            border-left-color: #dc2626;
+            background: #fef2f2;
+            border-color: #fecaca;
+        }
+        .disease-item.moderate { 
+            border-left-color: #f59e0b;
+            background: #fffbeb;
+            border-color: #fde68a;
+        }
+        .disease-item.low { 
+            border-left-color: #3b82f6;
+            background: #eff6ff;
+            border-color: #bfdbfe;
+        }
+        .disease-name {
+            font-weight: 700;
+            font-size: 17px;
+            margin-bottom: 10px;
+            color: #1f2937;
+        }
+        .disease-reason {
+            font-size: 14px;
+            color: #4b5563;
+            margin-bottom: 10px;
+            line-height: 1.5;
+        }
+        .disease-recommendation {
+            font-size: 13px;
+            color: #6b7280;
+            font-style: italic;
+            padding-top: 10px;
+            border-top: 1px solid #e5e7eb;
+        }
+        
+        .recovery-progress {
+            background: #eff6ff;
+            padding: 20px;
+            border-radius: 14px;
+            margin-top: 18px;
+            border: 2px solid #bfdbfe;
+        }
+        .progress-bar {
+            width: 100%;
+            height: 32px;
+            background: #e5e7eb;
+            border-radius: 16px;
+            overflow: hidden;
+            margin-top: 14px;
+            border: 2px solid #d1d5db;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #2563eb;
+            transition: width 0.5s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        
+        .button {
+            background: #1e40af;
+            border: none;
+            color: white;
+            padding: 16px 24px;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            width: 100%;
+            margin: 10px 0;
+            transition: all 0.3s;
+            box-shadow: 0 4px 8px rgba(30, 64, 175, 0.2);
+        }
+        .button:hover {
+            background: #1e3a8a;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(30, 64, 175, 0.3);
+        }
+        .button:active {
+            transform: translateY(0);
+            box-shadow: 0 2px 4px rgba(30, 64, 175, 0.2);
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 50px 20px;
+            color: #6b7280;
+        }
+        .empty-state-icon {
+            font-size: 56px;
+            margin-bottom: 18px;
+        }
+        .empty-state div {
+            font-size: 15px;
+            color: #9ca3af;
+            margin-top: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1 style="margin: 0; font-size: 26px; font-weight: 700;">🏥 Posture Health Monitor</h1>
+        <div class="connection-status" id="connectionStatus">
+            <span id="statusText">Connecting...</span>
+        </div>
+    </div>
+    
+    <div class="tabs">
+        <button class="tab active" onclick="switchTab(0)">📱 Live Monitor</button>
+        <button class="tab" onclick="switchTab(1)">📊 Daily Report</button>
+        <button class="tab" onclick="switchTab(2)">🔄 Recovery</button>
+        <button class="tab" onclick="switchTab(3)">🏥 Health Analysis</button>
+    </div>
+    
+    <!-- Live Tab -->
+    <div class="tab-content active" id="tab0">
+        <div class="card">
+            <div class="posture-display correct" id="postureDisplay">Waiting...</div>
+            <div class="confidence-bar">
+                <div class="confidence-fill" id="confidenceBar" style="width: 0%">0%</div>
+            </div>
+            <div style="text-align: center; margin-top: 18px; color: #4b5563; font-size: 16px; font-weight: 500;" id="postureDescription">
+                No data received
+            </div>
+        </div>
+        
+        <div class="card" id="slotInfo" style="display: none;">
+            <h3>⏱️ Current Slot</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-label">Type</div>
+                    <div class="stat-value" id="slotType" style="font-size: 20px;">-</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Remaining</div>
+                    <div class="stat-value" id="slotRemaining">-</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card" id="alarmInfo" style="display: none;">
+            <h3>⚠️ Alarm Status</h3>
+            <div id="alarmContent"></div>
+        </div>
+        
+        <div class="card">
+            <h3>📊 Session Stats</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-label">Duration</div>
+                    <div class="stat-value" id="duration">0m</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Correct %</div>
+                    <div class="stat-value" id="correctPercent">0%</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Alarms</div>
+                    <div class="stat-value" id="alarms">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">State</div>
+                    <div class="stat-value" id="state" style="font-size: 16px;">NORMAL</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Today Tab -->
+    <div class="tab-content" id="tab1">
+        <div class="card">
+            <h3 style="color: #1e40af;">📊 Today's Overall Report</h3>
+            <div class="stats-grid" id="dailyStats">
+                <div class="stat-item">
+                    <div class="stat-label">Total Sessions</div>
+                    <div class="stat-value" id="dailySessions">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Total Time</div>
+                    <div class="stat-value" id="dailyTime">0m</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Correct Time</div>
+                    <div class="stat-value" id="dailyCorrect">0m</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Wrong Time</div>
+                    <div class="stat-value" id="dailyWrong">0m</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Correct %</div>
+                    <div class="stat-value" id="dailyPercent">0%</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Total Alarms</div>
+                    <div class="stat-value" id="dailyAlarms">0</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <h3 style="color: #059669;">🔄 Recovery Summary</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-label">Attempts</div>
+                    <div class="stat-value" id="dailyRecoveryAttempts">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Failed</div>
+                    <div class="stat-value" id="dailyFailedRecoveries">0</div>
+                </div>
+            </div>
+        </div>
+        
+        <button class="button" onclick="requestDaily()">🔄 Refresh Daily Report</button>
+    </div>
+    
+    <!-- Recovery Tab -->
+    <div class="tab-content" id="tab2">
+        <div class="card">
+            <h3 style="color: #2563eb;">🔄 Recovery Status</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-label">Total Attempts</div>
+                    <div class="stat-value" id="recoveryAttempts">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Failed</div>
+                    <div class="stat-value" id="recoveryFailed">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Success Rate</div>
+                    <div class="stat-value" id="recoveryRate">0%</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Current State</div>
+                    <div class="stat-value" id="recoveryState" style="font-size: 16px;">NORMAL</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card" id="recoveryProgressCard" style="display: none;">
+            <h3>⏳ Recovery Progress</h3>
+            <div class="recovery-progress">
+                <div style="margin-bottom: 10px;">
+                    <strong>Right Slots:</strong> <span id="recoveryRightSlots">0</span> / <span id="recoveryRequired">20</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="recoveryProgressBar" style="width: 0%">0%</div>
+                </div>
+                <div style="margin-top: 10px; font-size: 13px; opacity: 0.9;">
+                    Time Remaining: <span id="recoveryRemaining">0s</span>
+                </div>
+            </div>
+        </div>
+        
+        <button class="button" onclick="requestRecovery()">🔄 Refresh Recovery Report</button>
+    </div>
+    
+    <!-- Health Tab -->
+    <div class="tab-content" id="tab3">
+        <div class="card">
+            <h3 style="color: #dc2626;">🏥 Health Risk Analysis</h3>
+            <div id="diseasesList">
+                <div class="empty-state">
+                    <div class="empty-state-icon">💚</div>
+                    <div>No disease predictions at this time</div>
+                    <div style="font-size: 12px; margin-top: 10px; opacity: 0.7;">
+                        Maintain good posture to stay healthy!
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <button class="button" onclick="requestDiseases()">🔄 Refresh Predictions</button>
+    </div>
+    
+    <script>
+        const socket = io();
+        let latestData = null;
+        
+        socket.on('connect', () => {
+            updateConnectionStatus(true);
+            socket.emit('request_realtime');
+            // Reports are sent automatically on connect, but request them anyway
+            setTimeout(() => {
+                requestDaily();
+                requestRecovery();
+                requestDiseases();
+            }, 500);
+        });
+        
+        socket.on('disconnect', () => {
+            updateConnectionStatus(false);
+        });
+        
+        socket.on('realtime', (data) => {
+            latestData = data;
+            updateDisplay(data);
+        });
+        
+        socket.on('summary', (data) => {
+            updateSummary(data.data);
+        });
+        
+        socket.on('daily', (data) => {
+            console.log('Daily report received:', data);
+            updateDaily(data);
+        });
+        
+        socket.on('recovery', (data) => {
+            console.log('Recovery report received:', data);
+            updateRecovery(data);
+        });
+        
+        socket.on('diseases', (data) => {
+            console.log('Diseases received:', data);
+            updateDiseases(data);
+        });
+        
+        function switchTab(index) {
+            document.querySelectorAll('.tab').forEach((tab, i) => {
+                tab.classList.toggle('active', i === index);
+            });
+            document.querySelectorAll('.tab-content').forEach((content, i) => {
+                content.classList.toggle('active', i === index);
+            });
+        }
+        
+        function updateConnectionStatus(connected) {
+            const status = document.getElementById('connectionStatus');
+            const text = document.getElementById('statusText');
+            if (connected) {
+                status.className = 'connection-status connected';
+                text.textContent = '● Connected';
+            } else {
+                status.className = 'connection-status disconnected';
+                text.textContent = '● Disconnected';
+            }
+        }
+        
+        function updateDisplay(data) {
+            if (!data || !data.data) return;
+            
+            const d = data.data;
+            const postureEl = document.getElementById('postureDisplay');
+            const descEl = document.getElementById('postureDescription');
+            const confBar = document.getElementById('confidenceBar');
+            
+            postureEl.textContent = d.posture_class || 'Unknown';
+            postureEl.className = d.is_correct ? 'posture-display correct' : 'posture-display wrong';
+            
+            const confidence = (d.confidence * 100).toFixed(1);
+            confBar.style.width = confidence + '%';
+            confBar.textContent = confidence + '%';
+            
+            const descriptions = {
+                'R1': 'Upright Neutral', 'R2': 'Slight Recline', 'R3': 'Slight Forward Tilt',
+                'R4': 'Neutral + Arm Support', 'R5': 'Neutral + Footrest',
+                'W1': 'Thoracic Hunch', 'W2': 'Forward Head', 'W3': 'Deep Forward Lean',
+                'W11': 'Head Tilt'
+            };
+            descEl.textContent = descriptions[d.posture_class] || d.posture_class;
+            
+            if (d.slot_info) {
+                document.getElementById('slotInfo').style.display = 'block';
+                document.getElementById('slotType').textContent = d.slot_info.type.toUpperCase();
+                document.getElementById('slotRemaining').textContent = Math.ceil(d.slot_info.remaining) + 's';
+            }
+            
+            if (d.alarm_info) {
+                const alarmEl = document.getElementById('alarmInfo');
+                const alarmContent = document.getElementById('alarmContent');
+                
+                if (d.alarm_info.active) {
+                    alarmEl.style.display = 'block';
+                    const level = d.alarm_info.level === 2 ? 'HARD' : 'SOFT';
+                    alarmContent.innerHTML = `
+                        <div class="alarm-banner">
+                            <strong style="font-size: 20px;">${level} ALARM</strong><br>
+                            <div style="margin-top: 10px;">State: ${d.alarm_info.state}</div>
+                            <div>Wrong Slots: ${d.alarm_info.wrong_slots_2min}/12</div>
+                        </div>
+                    `;
+                } else {
+                    alarmEl.style.display = 'none';
+                }
+                
+                document.getElementById('state').textContent = d.alarm_info.state;
+            }
+        }
+        
+        function updateSummary(summary) {
+            if (!summary) return;
+            document.getElementById('duration').textContent = Math.round(summary.session_duration_minutes || 0) + 'm';
+            document.getElementById('correctPercent').textContent = (summary.correct_posture_percent || 0).toFixed(1) + '%';
+            document.getElementById('alarms').textContent = summary.alarms_triggered || 0;
+        }
+        
+        function updateDaily(daily) {
+            if (!daily || !daily.data) {
+                console.log('No daily data received');
+                return;
+            }
+            const d = daily.data;
+            document.getElementById('dailySessions').textContent = d.total_sessions || 0;
+            document.getElementById('dailyTime').textContent = Math.round(d.total_time_minutes || 0) + 'm';
+            document.getElementById('dailyCorrect').textContent = Math.round(d.total_correct_minutes || 0) + 'm';
+            document.getElementById('dailyWrong').textContent = Math.round(d.total_wrong_minutes || 0) + 'm';
+            document.getElementById('dailyPercent').textContent = (d.correct_percent || 0).toFixed(1) + '%';
+            document.getElementById('dailyAlarms').textContent = d.total_alarms || 0;
+            document.getElementById('dailyRecoveryAttempts').textContent = d.total_recovery_attempts || 0;
+            document.getElementById('dailyFailedRecoveries').textContent = d.total_failed_recoveries || 0;
+        }
+        
+        function updateRecovery(recovery) {
+            if (!recovery) {
+                console.log('No recovery data received');
+                return;
+            }
+            // Handle both wrapped and unwrapped data
+            const r = recovery.data || recovery;
+            if (!r || typeof r !== 'object') {
+                console.log('Invalid recovery data format:', recovery);
+                return;
+            }
+            document.getElementById('recoveryAttempts').textContent = r.total_attempts || 0;
+            document.getElementById('recoveryFailed').textContent = r.failed_attempts || 0;
+            document.getElementById('recoveryRate').textContent = (r.success_rate || 0).toFixed(1) + '%';
+            document.getElementById('recoveryState').textContent = r.current_state || 'NORMAL';
+            
+            if (r.recovery_progress) {
+                const progress = r.recovery_progress;
+                document.getElementById('recoveryProgressCard').style.display = 'block';
+                document.getElementById('recoveryRightSlots').textContent = progress.right_slots || 0;
+                document.getElementById('recoveryRequired').textContent = progress.required_slots || 20;
+                const progressPercent = progress.progress_percent || 0;
+                document.getElementById('recoveryProgressBar').style.width = progressPercent + '%';
+                document.getElementById('recoveryProgressBar').textContent = progressPercent.toFixed(1) + '%';
+                document.getElementById('recoveryRemaining').textContent = Math.ceil(progress.remaining_seconds || 0) + 's';
+            } else {
+                document.getElementById('recoveryProgressCard').style.display = 'none';
+            }
+        }
+        
+        function updateDiseases(diseases) {
+            const container = document.getElementById('diseasesList');
+            let diseaseList = [];
+            
+            // Handle both wrapped and unwrapped data
+            if (diseases && diseases.data) {
+                diseaseList = diseases.data;
+            } else if (Array.isArray(diseases)) {
+                diseaseList = diseases;
+            } else if (diseases && typeof diseases === 'object') {
+                // Try to extract from any structure
+                diseaseList = diseases.data || diseases.diseases || [];
+            }
+            
+            if (!diseaseList || !Array.isArray(diseaseList) || diseaseList.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">💚</div>
+                        <div>No disease predictions at this time</div>
+                        <div style="font-size: 12px; margin-top: 10px; opacity: 0.7;">
+                            Maintain good posture to stay healthy!
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+            
+            container.innerHTML = diseaseList.map(d => `
+                <div class="disease-item ${d.risk || 'low'}">
+                    <div class="disease-name">${d.name || 'Unknown'}</div>
+                    <div class="disease-reason">${d.reason || 'No reason provided'}</div>
+                    <div class="disease-recommendation">💡 ${d.recommendation || 'Consult a healthcare professional'}</div>
+                </div>
+            `).join('');
+        }
+        
+        function requestDaily() { socket.emit('request_daily'); }
+        function requestRecovery() { socket.emit('request_recovery'); }
+        function requestDiseases() { socket.emit('request_diseases'); }
+        
+        setInterval(() => {
+            if (socket.connected) {
+                socket.emit('request_realtime');
+            }
+        }, 5000);
+    </script>
+</body>
+</html>
+
