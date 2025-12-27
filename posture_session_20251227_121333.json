@@ -1,0 +1,26 @@
+{
+  "session_start": "2025-12-27T11:35:18.942191",
+  "session_end": "2025-12-27T12:13:33.218671",
+  "summary": {
+    "session_duration_minutes": 38.230391275882724,
+    "correct_posture_percent": 81.83137049274781,
+    "correct_time_minutes": 31.28445312579473,
+    "wrong_time_minutes": 6.945938150087993,
+    "alarms_triggered": 1984,
+    "posture_changes": 261,
+    "wrong_timer_resets": 2
+  },
+  "session_data": [
+    {
+      "timestamp": "2025-12-27T12:02:10.632768",
+      "action": "recovery_success",
+      "accumulated_time": 300.0929753780365
+    },
+    {
+      "timestamp": "2025-12-27T12:12:08.902239",
+      "action": "recovery_success",
+      "accumulated_time": 300.0526032447815
+    }
+  ],
+  "recovery_attempts": []
+}

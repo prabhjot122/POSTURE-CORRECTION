@@ -1,0 +1,416 @@
+"""
+HTTP/WebSocket Server for Posture Detection System
+Streams real-time posture data to mobile app via HTTP/WebSocket.
+Works on both Windows (for testing) and Raspberry Pi.
+"""
+import os
+import time
+import json
+import threading
+import subprocess
+from threading import Lock
+from datetime import datetime
+from collections import deque
+
+# Try to import Flask and SocketIO
+try:
+    from flask import Flask, jsonify, render_template_string, Response, request
+    from flask_socketio import SocketIO, emit
+    from flask_cors import CORS
+    HTTP_SERVER_AVAILABLE = True
+except ImportError:
+    HTTP_SERVER_AVAILABLE = False
+    print("Warning: Flask/SocketIO not installed. Install with: pip install flask flask-socketio flask-cors")
+
+
+class PostureHTTPServer:
+    """
+    HTTP/WebSocket server that streams posture detection data to mobile app.
+    Works on both Windows and Raspberry Pi.
+    """
+    
+    def __init__(self, port=5000, host='0.0.0.0'):
+        """
+        Initialize HTTP server.
+        """
+        if not HTTP_SERVER_AVAILABLE:
+            raise RuntimeError("Flask not available. Install with: pip install flask flask-socketio flask-cors")
+        
+        self.port = port
+        self.host = host
+        self.app = Flask(__name__)
+        self.app.config['SECRET_KEY'] = 'posture_monitor_secret_key'
+        CORS(self.app)  # Enable CORS for mobile app
+        self.socketio = SocketIO(self.app, cors_allowed_origins="*")
+        
+        # Thread safety for video streaming
+        self.frame_lock = Lock()
+        self.current_frame = None
+
+        # Data storage
+        self.latest_data = None
+        self.session_summary = None
+        self.health_report = None
+        self.daily_report = None
+        self.recovery_report = None
+        self.disease_predictions = None
+        self.realtime_data_history = deque(maxlen=100)
+        
+        # Setup routes
+        self._setup_routes()
+        self._setup_socketio()
+        
+        print(f"HTTP Server initialized on {host}:{port}")
+    
+    def _setup_routes(self):
+        """Setup HTTP routes and SocketIO events that require app context."""
+        
+        @self.socketio.on('shutdown_device')
+        def handle_shutdown():
+            print("Received shutdown command from Dashboard...")
+            
+            # 1. SAVE THE DATA FIRST!
+            if 'health_monitor' in globals() and health_monitor:
+                try:
+                    filename = health_monitor.save_session()
+                    print(f"Session saved to {filename} before shutdown.")
+                except Exception as e:
+                    print(f"Error saving session: {e}")
+                    
+            # 2. Tell the UI we are shutting down
+            emit('shutdown_response', {'status': 'shutting_down'}, broadcast=True)
+            
+            # 3. Actually shut down the Pi (Wait 2 seconds so the UI gets the message)
+            import time
+            time.sleep(2)
+            
+            # Execute Linux shutdown command
+            os.system("sudo shutdown now")
+
+        # --- WI-FI CONFIGURATION LOGIC ---
+        @self.socketio.on('configure_wifi')
+        def handle_wifi_config(data):
+            ssid = data.get('ssid')
+            password = data.get('password')
+            print(f"Received Wi-Fi Config for: {ssid}")
+            
+            # Create a dummy file to tell detect.py we are busy
+            with open('/tmp/wifi_configuring', 'w') as f:
+                f.write('1')
+
+            def connect_thread(ssid, password):
+                time.sleep(2) # Give the LED time to start spinning
+                print(f"Mesh-Safe Connect for: {ssid}")
+                
+                # 1. NUCLEAR CLEANUP
+                subprocess.run(['sudo', 'nmcli', 'con', 'delete', ssid], capture_output=True)
+                subprocess.run(['sudo', 'nmcli', 'con', 'delete', 'HomeWifi'], capture_output=True)
+                
+                # 2. CREATE ROAMING PROFILE
+                subprocess.run(['sudo', 'nmcli', 'con', 'add', 'type', 'wifi', 'con-name', ssid, 'ssid', ssid], capture_output=True)
+
+                # 3. FORCE SECURITY (WPA2)
+                subprocess.run(['sudo', 'nmcli', 'con', 'modify', ssid, 'wifi-sec.key-mgmt', 'wpa-psk'], capture_output=True)
+            
+                # 4. SET PASSWORD
+                subprocess.run(['sudo', 'nmcli', 'con', 'modify', ssid, 'wifi-sec.psk', password], capture_output=True)
+
+                # 5. CONNECT
+                print("Activating connection...")
+                result = subprocess.run(['sudo', 'nmcli', 'con', 'up', ssid], capture_output=True, text=True)
+                
+                if result.returncode == 0:
+                    print("SUCCESS! Connected.")
+                    # Set Priority High
+                    subprocess.run(['sudo', 'nmcli', 'connection', 'modify', ssid, 'connection.autoconnect-priority', '100'])
+                else:
+                    print(f"Failed. Error: {result.stderr}")
+                    # If failed, remove flag so LED goes back to Error/Hotspot state
+                    if os.path.exists('/tmp/wifi_configuring'):
+                        os.remove('/tmp/wifi_configuring')
+
+            # 1. Start the background worker
+            t = threading.Thread(target=connect_thread, args=(ssid, password))
+            t.start()
+            
+            # 2. Send confirmation to UI
+            self.socketio.emit('wifi_response', {'success': True, 'message': 'Applying settings...'})
+            
+            return {'status': 'configuring', 'message': f'Connecting to {ssid}...'}
+
+        # --- SERVE UI ---
+        @self.app.route('/')
+        def index():
+            """Serve mobile web interface."""
+            return render_template_string(HTML_INTERFACE)
+        
+        @self.app.route('/api/realtime', methods=['GET'])
+        def get_realtime():
+            if self.latest_data:
+                return jsonify(self.latest_data)
+            return jsonify({"status": "no_data"}), 404
+        
+        @self.app.route('/api/summary', methods=['GET'])
+        def get_summary():
+            if self.session_summary:
+                return jsonify(self.session_summary)
+            return jsonify({"status": "no_summary"}), 404
+        
+        @self.app.route('/api/report', methods=['GET'])
+        def get_report():
+            if self.health_report:
+                return jsonify(self.health_report)
+            return jsonify({"status": "no_report"}), 404
+        
+        @self.app.route('/api/history', methods=['GET'])
+        def get_history():
+            return jsonify(list(self.realtime_data_history))
+        
+        @self.app.route('/api/status', methods=['GET'])
+        def get_status():
+            return jsonify({
+                "status": "running",
+                "timestamp": time.time(),
+                "has_data": self.latest_data is not None
+            })
+        
+        @self.app.route('/api/daily', methods=['GET'])
+        def get_daily():
+            if self.daily_report:
+                return jsonify(self.daily_report)
+            return jsonify({"status": "no_daily_data"}), 404
+        
+        @self.app.route('/api/recovery', methods=['GET'])
+        def get_recovery():
+            if self.recovery_report:
+                return jsonify(self.recovery_report)
+            return jsonify({"status": "no_recovery_data"}), 404
+        
+        @self.app.route('/api/diseases', methods=['GET'])
+        def get_diseases():
+            if self.disease_predictions is not None:
+                return jsonify(self.disease_predictions)
+            return jsonify({"status": "no_disease_data"}), 404
+
+        @self.app.route('/video_feed')
+        def video_feed():
+            return Response(self._generate_frames(), mimetype='multipart/x-mixed-replace; boundary=frame')
+
+    def update_frame(self, frame_bytes):
+        """Update the current video frame."""
+        with self.frame_lock:
+            self.current_frame = frame_bytes
+
+    def _generate_frames(self):
+        """Generator function for video streaming."""
+        while True:
+            with self.frame_lock:
+                if self.current_frame is None:
+                    time.sleep(0.1)
+                    continue
+                frame_data = self.current_frame
+
+            # Yield the frame in MJPEG format
+            yield (b'--frame\r\n'
+                   b'Content-Type: image/jpeg\r\n\r\n' + frame_data + b'\r\n')
+            time.sleep(0.03) # Cap at ~30 FPS to save bandwidth
+
+    def _setup_socketio(self):
+        """Setup WebSocket events."""
+        
+        @self.socketio.on('connect')
+        def handle_connect():
+            print(f"Client connected: {request.sid}")
+            emit('status', {'message': 'Connected to Posture Monitor'})
+            # Send all latest data immediately
+            if self.latest_data: emit('realtime', self.latest_data)
+            if self.session_summary: emit('summary', self.session_summary)
+            if self.daily_report: emit('daily', self.daily_report)
+            if self.recovery_report: emit('recovery', self.recovery_report)
+            if self.disease_predictions: emit('diseases', self.disease_predictions)
+        
+        @self.socketio.on('disconnect')
+        def handle_disconnect():
+            print(f"Client disconnected: {request.sid}")
+        
+        # --- DATA REQUEST HANDLERS ---
+        @self.socketio.on('request_realtime')
+        def handle_realtime_request():
+            if self.latest_data: emit('realtime', self.latest_data)
+        
+        @self.socketio.on('request_summary')
+        def handle_summary_request():
+            if self.session_summary: emit('summary', self.session_summary)
+        
+        @self.socketio.on('request_report')
+        def handle_report_request():
+            if self.health_report: emit('report', self.health_report)
+        
+        @self.socketio.on('request_daily')
+        def handle_daily_request():
+            # 1. Initialize Default Totals (Start at 0)
+            total_time = 0.0
+            total_correct = 0.0
+            total_sessions = 0
+            
+            # 2. Add Saved Data from File (History)
+            today = datetime.now().strftime('%Y%m%d')
+            filename = f"daily_data_{today}.json"
+            
+            file_data = {} # Keep empty if file doesn't exist
+            
+            if os.path.exists(filename):
+                try:
+                    with open(filename, 'r') as f:
+                        file_data = json.load(f)
+                        
+                    # Add file numbers to our totals
+                    total_time += file_data.get('total_time_minutes', 0)
+                    total_correct += file_data.get('total_correct_minutes', 0)
+                    
+                    if 'sessions' in file_data and isinstance(file_data['sessions'], list):
+                        total_sessions += len(file_data['sessions'])
+                        
+                except Exception as e:
+                    print(f"Error reading daily file: {e}")
+
+            # 3. Add Live Data from Memory (Right Now)
+            # We check 'self.session_summary' which updates every second
+            if self.session_summary and 'data' in self.session_summary:
+                live_data = self.session_summary['data']
+                
+                # Add live numbers to totals
+                total_time += live_data.get('session_duration_minutes', 0)
+                total_correct += live_data.get('correct_time_minutes', 0)
+                total_sessions += 1 # Count the current session too!
+
+            # 4. Calculate Final Score Percentage
+            if total_time > 0:
+                final_score = (total_correct / total_time) * 100
+            else:
+                final_score = 0
+
+            # 5. Prepare the Combined Packet
+            combined_data = {
+                'date': file_data.get('date', datetime.now().strftime('%Y-%m-%d')),
+                'total_sessions': total_sessions,
+                'total_time_minutes': total_time,
+                'total_correct_minutes': total_correct,
+                'correct_percent': final_score,
+                # Keep the old session list for reference if needed
+                'sessions': file_data.get('sessions', []) 
+            }
+
+            # 6. Send to Dashboard
+            emit('daily', {'type': 'daily', 'data': combined_data})
+            print(f"Sent Combined Report: {total_sessions} Sessions, Score: {final_score:.1f}%")
+        
+        @self.socketio.on('request_recovery')
+        def handle_recovery_request():
+            # 1. Initialize Totals
+            total_attempts = 0
+            failed_attempts = 0
+            
+            # 2. Add Saved Data from File
+            today = datetime.now().strftime('%Y%m%d')
+            filename = f"daily_data_{today}.json"
+            
+            if os.path.exists(filename):
+                try:
+                    with open(filename, 'r') as f:
+                        file_data = json.load(f)
+                    total_attempts += file_data.get('total_recovery_attempts', 0)
+                    failed_attempts += file_data.get('total_failed_recoveries', 0)
+                except: pass
+
+            # 3. Add Live Data
+            if self.recovery_report and 'data' in self.recovery_report:
+                live_data = self.recovery_report['data']
+                total_attempts += live_data.get('total_attempts', 0)
+                failed_attempts += live_data.get('failed_attempts', 0)
+
+            # 4. Calculate Success Rate
+            if total_attempts > 0:
+                rate = ((total_attempts - failed_attempts) / total_attempts) * 100
+            else:
+                rate = 100
+
+            # 5. Send Combined Data
+            data = {
+                'total_attempts': total_attempts,
+                'success_rate': rate,
+                # If we are currently IN recovery, show progress
+                'recovery_progress': self.recovery_report['data'].get('recovery_progress') if (self.recovery_report and 'data' in self.recovery_report) else None
+            }
+            emit('recovery', {'type': 'recovery', 'data': data})
+        
+        @self.socketio.on('request_diseases')
+        def handle_diseases_request():
+            if self.disease_predictions:
+                emit('diseases', self.disease_predictions)
+            else:
+                emit('diseases', {'type': 'diseases', 'data': []})
+    
+    def start_server(self, debug=False):
+        """Start HTTP server."""
+        print(f"\n{'='*60}")
+        print("Posture Detection HTTP Server")
+        print(f"{'='*60}")
+        print(f"Server running on: http://{self.host}:{self.port}")
+        self.socketio.run(self.app, host=self.host, port=self.port, debug=debug, allow_unsafe_werkzeug=True, use_reloader=False)
+    
+    # --- UPDATE METHODS ---
+    def update_realtime_data(self, posture_data):
+        data = {"type": "realtime", "timestamp": time.time(), "data": posture_data}
+        self.latest_data = data
+        self.realtime_data_history.append(data)
+        self.socketio.emit('realtime', data)
+    
+    def update_summary(self, summary):
+        self.session_summary = {"type": "summary", "timestamp": time.time(), "data": summary}
+        self.socketio.emit('summary', self.session_summary)
+    
+    def update_health_report(self, report):
+        self.health_report = {"type": "report", "timestamp": time.time(), "data": report}
+        self.socketio.emit('report', self.health_report)
+    
+    def update_daily_report(self, daily_report):
+        self.daily_report = {"type": "daily", "timestamp": time.time(), "data": daily_report}
+        self.socketio.emit('daily', self.daily_report)
+    
+    def update_recovery_report(self, recovery_report):
+        self.recovery_report = {"type": "recovery", "timestamp": time.time(), "data": recovery_report}
+        self.socketio.emit('recovery', self.recovery_report)
+    
+    def update_disease_predictions(self, diseases):
+        self.disease_predictions = {"type": "diseases", "timestamp": time.time(), "data": diseases}
+        self.socketio.emit('diseases', self.disease_predictions)
+    
+    def send_notification(self, message, level="info"):
+        notification = {"type": "notification", "timestamp": time.time(), "level": level, "message": message}
+        self.socketio.emit('notification', notification)
+
+
+# Load HTML Interface
+try:
+    with open('modern_ui.html', 'r', encoding='utf-8') as f:
+        HTML_INTERFACE = f.read()
+except FileNotFoundError:
+    HTML_INTERFACE = "<h1>Error: modern_ui.html not found</h1>"
+
+
+def create_http_server(port=5000, host='0.0.0.0'):
+    if not HTTP_SERVER_AVAILABLE:
+        print("HTTP server not available.")
+        return None
+    try:
+        return PostureHTTPServer(port=port, host=host)
+    except Exception as e:
+        print(f"Failed to create HTTP server: {e}")
+        return None
+
+if __name__ == "__main__":
+    print("Starting HTTP server test...")
+    server = create_http_server(port=5000)
+    if server:
+        server.start_server(debug=True)

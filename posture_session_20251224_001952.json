@@ -1,0 +1,15 @@
+{
+  "session_start": "2025-12-24T00:16:57.262216",
+  "session_end": "2025-12-24T00:19:52.370337",
+  "summary": {
+    "session_duration_minutes": 0.3345691919326782,
+    "correct_posture_percent": 73.33694438432758,
+    "correct_time_minutes": 0.24536282221476238,
+    "wrong_time_minutes": 0.08920636971791586,
+    "alarms_triggered": 0,
+    "posture_changes": 17,
+    "wrong_timer_resets": 0
+  },
+  "session_data": [],
+  "recovery_attempts": []
+}

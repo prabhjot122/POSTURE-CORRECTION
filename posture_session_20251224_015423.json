@@ -1,0 +1,62 @@
+{
+  "session_start": "2025-12-24T01:43:08.260223",
+  "session_end": "2025-12-24T01:54:23.944901",
+  "summary": {
+    "session_duration_minutes": 9.234974006811777,
+    "correct_posture_percent": 58.330386522031134,
+    "correct_time_minutes": 5.386796033382415,
+    "wrong_time_minutes": 3.848177973429362,
+    "alarms_triggered": 2152,
+    "posture_changes": 63,
+    "wrong_timer_resets": 1
+  },
+  "session_data": [
+    {
+      "timestamp": "2025-12-24T01:45:09.357421",
+      "action": "state_change",
+      "new_state": "WARNING_2MIN",
+      "wrong_slots": 11
+    },
+    {
+      "timestamp": "2025-12-24T01:47:10.218080",
+      "action": "state_change",
+      "new_state": "RECOVERY_5MIN"
+    },
+    {
+      "timestamp": "2025-12-24T01:47:20.345124",
+      "action": "hard_alarm_during_recovery",
+      "wrong_slots": 11
+    },
+    {
+      "timestamp": "2025-12-24T01:47:30.515839",
+      "action": "hard_alarm_during_recovery",
+      "wrong_slots": 11
+    },
+    {
+      "timestamp": "2025-12-24T01:47:40.521742",
+      "action": "hard_alarm_during_recovery",
+      "wrong_slots": 10
+    },
+    {
+      "timestamp": "2025-12-24T01:47:50.538053",
+      "action": "hard_alarm_during_recovery",
+      "wrong_slots": 9
+    },
+    {
+      "timestamp": "2025-12-24T01:48:00.574732",
+      "action": "hard_alarm_during_recovery",
+      "wrong_slots": 8
+    },
+    {
+      "timestamp": "2025-12-24T01:48:10.601178",
+      "action": "hard_alarm_during_recovery",
+      "wrong_slots": 7
+    },
+    {
+      "timestamp": "2025-12-24T01:52:12.340623",
+      "action": "recovery_success",
+      "right_slots": 29
+    }
+  ],
+  "recovery_attempts": []
+}

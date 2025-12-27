@@ -1,0 +1,310 @@
+{
+  "date": "2025-12-27",
+  "sessions": [
+    {
+      "start": "2025-12-26T23:51:52.873333",
+      "end": "2025-12-27T00:02:05.677696",
+      "summary": {
+        "session_duration_minutes": 10.209036330382029,
+        "correct_posture_percent": 54.49663486396753,
+        "correct_time_minutes": 5.563581252098084,
+        "wrong_time_minutes": 4.645455078283946,
+        "alarms_triggered": 1161,
+        "posture_changes": 133,
+        "wrong_timer_resets": 1
+      }
+    },
+    {
+      "start": "2025-12-27T00:04:24.592754",
+      "end": "2025-12-27T00:04:44.486408",
+      "summary": {
+        "session_duration_minutes": 0.32724841435750324,
+        "correct_posture_percent": 55.70813757456157,
+        "correct_time_minutes": 0.1823039968808492,
+        "wrong_time_minutes": 0.14494441747665404,
+        "alarms_triggered": 0,
+        "posture_changes": 9,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T00:07:07.521661",
+      "end": "2025-12-27T00:21:42.075367",
+      "summary": {
+        "session_duration_minutes": 14.57150209347407,
+        "correct_posture_percent": 78.50373456025478,
+        "correct_time_minutes": 11.439173324902852,
+        "wrong_time_minutes": 3.132328768571218,
+        "alarms_triggered": 0,
+        "posture_changes": 184,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T00:22:28.075091",
+      "end": "2025-12-27T00:23:12.210493",
+      "summary": {
+        "session_duration_minutes": 0.7311870336532593,
+        "correct_posture_percent": 37.20274984883639,
+        "correct_time_minutes": 0.27202168305714924,
+        "wrong_time_minutes": 0.45916535059611,
+        "alarms_triggered": 0,
+        "posture_changes": 18,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T00:28:31.674021",
+      "end": "2025-12-27T00:30:35.026511",
+      "summary": {
+        "session_duration_minutes": 2.051526391506195,
+        "correct_posture_percent": 90.19316694402106,
+        "correct_time_minutes": 1.8503366231918335,
+        "wrong_time_minutes": 0.20118976831436158,
+        "alarms_triggered": 0,
+        "posture_changes": 8,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T00:30:50.688097",
+      "end": "2025-12-27T00:38:13.482179",
+      "summary": {
+        "session_duration_minutes": 7.375514606634776,
+        "correct_posture_percent": 43.63633337756116,
+        "correct_time_minutes": 3.2184041420618694,
+        "wrong_time_minutes": 4.157110464572907,
+        "alarms_triggered": 1191,
+        "posture_changes": 105,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T00:38:32.393266",
+      "end": "2025-12-27T00:43:43.210565",
+      "summary": {
+        "session_duration_minutes": 5.175981160004934,
+        "correct_posture_percent": 83.23693036408454,
+        "correct_time_minutes": 4.308327833811442,
+        "wrong_time_minutes": 0.8676533261934917,
+        "alarms_triggered": 0,
+        "posture_changes": 62,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T00:54:07.965464",
+      "end": "2025-12-27T00:54:41.030918",
+      "summary": {
+        "session_duration_minutes": 0.546666689713796,
+        "correct_posture_percent": 33.39419427669393,
+        "correct_time_minutes": 0.1825549364089966,
+        "wrong_time_minutes": 0.3641117533047994,
+        "alarms_triggered": 0,
+        "posture_changes": 8,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T00:56:42.538615",
+      "end": "2025-12-27T00:57:21.434176",
+      "summary": {
+        "session_duration_minutes": 0.6438767790794373,
+        "correct_posture_percent": 83.68767454242227,
+        "correct_time_minutes": 0.5388455033302307,
+        "wrong_time_minutes": 0.10503127574920654,
+        "alarms_triggered": 0,
+        "posture_changes": 26,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:00:54.267287",
+      "end": "2025-12-27T01:01:40.176095",
+      "summary": {
+        "session_duration_minutes": 0.7607195337613424,
+        "correct_posture_percent": 88.32598585198988,
+        "correct_time_minutes": 0.6719130277633667,
+        "wrong_time_minutes": 0.08880650599797567,
+        "alarms_triggered": 0,
+        "posture_changes": 18,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:10:34.498570",
+      "end": "2025-12-27T01:11:05.059071",
+      "summary": {
+        "session_duration_minutes": 0.5049084186553955,
+        "correct_posture_percent": 67.4851636608357,
+        "correct_time_minutes": 0.34073827266693113,
+        "wrong_time_minutes": 0.16417014598846436,
+        "alarms_triggered": 0,
+        "posture_changes": 25,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:11:32.477355",
+      "end": "2025-12-27T01:12:08.076656",
+      "summary": {
+        "session_duration_minutes": 0.5860019207000733,
+        "correct_posture_percent": 98.16376389607554,
+        "correct_time_minutes": 0.5752415418624878,
+        "wrong_time_minutes": 0.01076037883758545,
+        "alarms_triggered": 0,
+        "posture_changes": 15,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:16:12.725121",
+      "end": "2025-12-27T01:16:30.007106",
+      "summary": {
+        "session_duration_minutes": 0.2805273771286011,
+        "correct_posture_percent": 90.34041745611209,
+        "correct_time_minutes": 0.25342960357666017,
+        "wrong_time_minutes": 0.02709777355194092,
+        "alarms_triggered": 0,
+        "posture_changes": 8,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:23:52.640524",
+      "end": "2025-12-27T01:25:06.163624",
+      "summary": {
+        "session_duration_minutes": 1.2210105379422507,
+        "correct_posture_percent": 89.00992033051259,
+        "correct_time_minutes": 1.0868205070495605,
+        "wrong_time_minutes": 0.13419003089269002,
+        "alarms_triggered": 0,
+        "posture_changes": 47,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:26:31.197055",
+      "end": "2025-12-27T01:37:23.913089",
+      "summary": {
+        "session_duration_minutes": 10.871072431405386,
+        "correct_posture_percent": 56.641961604903976,
+        "correct_time_minutes": 6.15758867263794,
+        "wrong_time_minutes": 4.713483758767446,
+        "alarms_triggered": 1069,
+        "posture_changes": 153,
+        "wrong_timer_resets": 1
+      }
+    },
+    {
+      "start": "2025-12-27T01:42:01.543199",
+      "end": "2025-12-27T01:44:31.966708",
+      "summary": {
+        "session_duration_minutes": 2.502653129895528,
+        "correct_posture_percent": 70.1694960443848,
+        "correct_time_minutes": 1.7560990889867147,
+        "wrong_time_minutes": 0.7465540409088135,
+        "alarms_triggered": 0,
+        "posture_changes": 30,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:45:18.781200",
+      "end": "2025-12-27T01:45:36.716127",
+      "summary": {
+        "session_duration_minutes": 0.2944801807403564,
+        "correct_posture_percent": 21.725746097970806,
+        "correct_time_minutes": 0.06397801637649536,
+        "wrong_time_minutes": 0.2305021643638611,
+        "alarms_triggered": 0,
+        "posture_changes": 4,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:49:17.283207",
+      "end": "2025-12-27T01:53:50.124860",
+      "summary": {
+        "session_duration_minutes": 4.541572181383769,
+        "correct_posture_percent": 34.973202882835096,
+        "correct_time_minutes": 1.588333253065745,
+        "wrong_time_minutes": 2.9532389283180236,
+        "alarms_triggered": 839,
+        "posture_changes": 20,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T01:52:19.705469",
+      "end": "2025-12-27T11:21:57.491747",
+      "summary": {
+        "session_duration_minutes": 569.6220931649208,
+        "correct_posture_percent": 98.94098230934831,
+        "correct_time_minutes": 563.5896944284439,
+        "wrong_time_minutes": 6.032398736476898,
+        "alarms_triggered": 2240,
+        "posture_changes": 465,
+        "wrong_timer_resets": 1
+      }
+    },
+    {
+      "start": "2025-12-27T11:22:29.076807",
+      "end": "2025-12-27T11:34:48.447950",
+      "summary": {
+        "session_duration_minutes": 12.315297897656759,
+        "correct_posture_percent": 96.26644181336695,
+        "correct_time_minutes": 11.855499084790548,
+        "wrong_time_minutes": 0.45979881286621094,
+        "alarms_triggered": 0,
+        "posture_changes": 6,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T11:35:18.942191",
+      "end": "2025-12-27T12:13:33.222556",
+      "summary": {
+        "session_duration_minutes": 38.230391275882724,
+        "correct_posture_percent": 81.83137049274781,
+        "correct_time_minutes": 31.28445312579473,
+        "wrong_time_minutes": 6.945938150087993,
+        "alarms_triggered": 1984,
+        "posture_changes": 261,
+        "wrong_timer_resets": 2
+      }
+    },
+    {
+      "start": "2025-12-27T12:14:02.943620",
+      "end": "2025-12-27T12:36:56.998190",
+      "summary": {
+        "session_duration_minutes": 22.88752509355545,
+        "correct_posture_percent": 88.98299791587945,
+        "correct_time_minutes": 20.36600597699483,
+        "wrong_time_minutes": 2.521519116560618,
+        "alarms_triggered": 0,
+        "posture_changes": 221,
+        "wrong_timer_resets": 0
+      }
+    },
+    {
+      "start": "2025-12-27T20:59:48.831593",
+      "end": "2025-12-27T23:44:54.669911",
+      "summary": {
+        "session_duration_minutes": 165.08982090950013,
+        "correct_posture_percent": 93.47007056313666,
+        "correct_time_minutes": 154.3095720966657,
+        "wrong_time_minutes": 10.780248812834422,
+        "alarms_triggered": 2614,
+        "posture_changes": 227,
+        "wrong_timer_resets": 1
+      }
+    }
+  ],
+  "total_time_minutes": 871.3406135519347,
+  "total_correct_minutes": 821.4549159924188,
+  "total_wrong_minutes": 49.885697559515634,
+  "total_alarms": 11098,
+  "total_recovery_attempts": 7,
+  "total_failed_recoveries": 1
+}

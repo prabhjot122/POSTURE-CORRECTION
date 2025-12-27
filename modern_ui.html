@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Posture Monitor - Advanced Dashboard</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script>if (typeof io === 'undefined') document.write('<script src="/socket.io/socket.io.js"><\/script>')</script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: #f5f7fa;
+            color: #2d3748;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* HEADER */
+        .header {
+            background: #1e40af;
+            padding: 18px 20px;
+            text-align: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            color: white;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+
+        .connection-status {
+            display: inline-block;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            margin-top: 8px;
+            font-weight: 500;
+        }
+
+        .connected {
+            background: #10b981;
+            color: white;
+        }
+
+        .disconnected {
+            background: #ef4444;
+            color: white;
+        }
+
+        /* TABS */
+        .tabs {
+            display: flex;
+            background: #ffffff;
+            padding: 12px;
+            gap: 8px;
+            overflow-x: auto;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+            border-bottom: 2px solid #e5e7eb;
+        }
+
+        .tab {
+            flex: 1;
+            min-width: 100px;
+            padding: 14px 18px;
+            background: #f3f4f6;
+            border: none;
+            border-radius: 12px;
+            color: #6b7280;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            white-space: nowrap;
+        }
+
+        .tab.active {
+            background: #1e40af;
+            color: white;
+            box-shadow: 0 4px 8px rgba(30, 64, 175, 0.3);
+        }
+
+        .tab-content {
+            display: none;
+            padding: 20px;
+            animation: fadeIn 0.3s;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* CARDS */
+        .card {
+            background: #ffffff;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 16px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            border: 1px solid #e5e7eb;
+        }
+
+        .card h3 {
+            margin-bottom: 18px;
+            font-size: 18px;
+            font-weight: 700;
+            color: #1f2937;
+        }
+
+        /* VIDEO CONTAINER */
+        .video-container {
+            width: 100%;
+            max-width: 800px;
+            margin: 0 auto 20px;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #000;
+            min-height: 200px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+        }
+
+        .video-container img {
+            width: 100%;
+            display: block;
+        }
+
+        /* GRAPHS CONTAINER */
+        .chart-container {
+            position: relative;
+            height: 250px;
+            width: 100%;
+            margin-bottom: 20px;
+        }
+
+        /* TABLE STYLES */
+        .session-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+
+        .session-table th {
+            text-align: left;
+            padding: 10px;
+            background: #f3f4f6;
+            color: #4b5563;
+            border-radius: 8px 8px 0 0;
+            font-size: 12px;
+            text-transform: uppercase;
+        }
+
+        .session-table td {
+            padding: 12px 10px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .session-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .score-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 700;
+            color: white;
+        }
+
+        /* POSTURE DISPLAY */
+        .posture-display {
+            font-size: 36px;
+            font-weight: 800;
+            text-align: center;
+            margin: 15px 0 5px;
+            letter-spacing: 0.5px;
+            line-height: 1.2;
+        }
+
+        .correct {
+            color: #059669;
+        }
+
+        .wrong {
+            color: #dc2626;
+        }
+
+        /* ADVICE BOX */
+        .advice-box {
+            background: #f0f9ff;
+            border-left: 6px solid #1e40af;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 15px;
+            text-align: left;
+            transition: all 0.3s;
+        }
+
+        .advice-label {
+            font-size: 12px;
+            text-transform: uppercase;
+            color: #64748b;
+            font-weight: 700;
+            letter-spacing: 1px;
+        }
+
+        .advice-text {
+            font-size: 22px;
+            font-weight: 700;
+            color: #1e3a8a;
+            margin-top: 5px;
+            line-height: 1.3;
+        }
+
+        /* CONFIDENCE BAR */
+        .confidence-bar {
+            width: 100%;
+            height: 30px;
+            background: #e5e7eb;
+            border-radius: 15px;
+            overflow: hidden;
+            margin: 18px 0;
+        }
+
+        .confidence-fill {
+            height: 100%;
+            background: #10b981;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 700;
+            font-size: 12px;
+            transition: width 0.3s;
+        }
+
+        /* STATS GRID */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 14px;
+            margin-top: 18px;
+        }
+
+        .stat-item {
+            background: #f9fafb;
+            padding: 18px;
+            border-radius: 14px;
+            text-align: center;
+            border: 2px solid #e5e7eb;
+        }
+
+        .stat-label {
+            font-size: 11px;
+            color: #6b7280;
+            text-transform: uppercase;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            font-size: 24px;
+            font-weight: 800;
+            color: #1f2937;
+        }
+
+        /* BUTTONS */
+        .button {
+            background: #1e40af;
+            border: none;
+            color: white;
+            padding: 16px 24px;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            width: 100%;
+            margin: 10px 0;
+            box-shadow: 0 4px 8px rgba(30, 64, 175, 0.2);
+        }
+
+        .button:hover {
+            background: #1e3a8a;
+        }
+
+        /* INPUTS */
+        input {
+            width: 100%;
+            padding: 14px;
+            margin-bottom: 15px;
+            background: #f9fafb;
+            border: 2px solid #e5e7eb;
+            border-radius: 10px;
+            font-size: 16px;
+        }
+
+        /* UTILS */
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #9ca3af;
+        }
+
+        .alarm-banner {
+            background: #fee2e2;
+            border: 2px solid #ef4444;
+            color: #b91c1c;
+            padding: 15px;
+            border-radius: 12px;
+            text-align: center;
+            animation: pulse 2s infinite;
+        }
+
+        /* NEW RECOVERY TIMER STYLE */
+        .recovery-timer {
+            font-size: 42px;
+            font-weight: 900;
+            color: #dc2626;
+            margin: 10px 0;
+            font-variant-numeric: tabular-nums;
+        }
+
+        @keyframes pulse {
+            0% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.8;
+            }
+
+            100% {
+                opacity: 1;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header">
+        <h1>🏥 Posture Monitor</h1>
+        <div class="connection-status" id="connectionStatus"><span id="statusText">Connecting...</span></div>
+    </div>
+
+    <div class="tabs">
+        <button class="tab active" onclick="switchTab(0)">📹 Live</button>
+        <button class="tab" onclick="switchTab(1)">📊 Report</button>
+        <button class="tab" onclick="switchTab(2)">🔄 Recovery</button>
+        <button class="tab" onclick="switchTab(3)">🩺 Health</button>
+        <button class="tab" onclick="switchTab(4)">⚙️ Wi-Fi</button>
+    </div>
+
+    <div class="tab-content active" id="tab0">
+        <div class="card" style="text-align: center;">
+            <div class="video-container">
+                <img src="/video_feed" alt="Loading Camera..." />
+            </div>
+
+            <div class="advice-box" id="adviceBox">
+                <div class="advice-label">COACH SAYS:</div>
+                <div class="advice-text" id="adviceText">Waiting for posture...</div>
+            </div>
+
+            <div class="posture-display correct" id="postureDisplay">--</div>
+            <div style="text-align: center; color: #6b7280; font-weight: 500;" id="postureCode">Code: --</div>
+
+            <div class="confidence-bar">
+                <div class="confidence-fill" id="confidenceBar" style="width: 0%">0%</div>
+            </div>
+        </div>
+
+        <div class="card" id="slotInfo" style="display: none;">
+            <h3>⏱️ Current Interval</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-label">Slot Status</div>
+                    <div class="stat-value" id="slotType">-</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Slot Time Left</div>
+                    <div class="stat-value" id="slotRemaining">-</div>
+                </div>
+            </div>
+        </div>
+        <div id="warningBanner"
+            style="display:none; margin-top: 15px; background: #fffbeb; border: 2px solid #f59e0b; border-radius: 12px; padding: 15px; text-align: center;">
+            <div
+                style="color: #b45309; font-weight: 700; font-size: 12px; text-transform: uppercase; margin-bottom: 5px;">
+                ⚠️ Probation Period
+            </div>
+            <div style="font-size: 24px; font-weight: 800; color: #d97706;" id="evalTimer">
+                2:00
+            </div>
+            <div style="font-size: 12px; color: #b45309; margin-top: 4px;">
+                until Judgment (Recovery or Normal)
+            </div>
+        </div>
+
+
+        <div class="card" id="alarmInfo" style="display: none;">
+            <div id="alarmContent"></div>
+        </div>
+
+        <div class="card">
+            <h3>📈 Live Session</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-label">Time</div>
+                    <div class="stat-value" id="duration">0m</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Score</div>
+                    <div class="stat-value" id="correctPercent">0%</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-content" id="tab1">
+        <div class="card">
+            <h3 style="color: #1e40af;">📊 Today's Report</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-label">Sessions</div>
+                    <div class="stat-value" id="dailySessions">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Total Time</div>
+                    <div class="stat-value" id="dailyTime">0m</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Correct Time</div>
+                    <div class="stat-value" id="dailyCorrect">0m</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Score</div>
+                    <div class="stat-value" id="dailyPercent">0%</div>
+                </div>
+            </div>
+            <div class="card">
+                <h3>📉 Fatigue Trend (Score per Session)</h3>
+                <div class="chart-container">
+                    <canvas id="fatigueChart"></canvas>
+                </div>
+                <p style="font-size: 12px; color: #666; text-align: center;">Lower scores later in the day indicate
+                    muscle fatigue.</p>
+            </div>
+
+            <div class="card">
+                <h3>⚖️ Posture Efficiency</h3>
+                <div class="chart-container" style="height: 200px;">
+                    <canvas id="efficiencyChart"></canvas>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>📝 Session Log</h3>
+                <div style="overflow-x: auto;">
+                    <table class="session-table">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Duration</th>
+                                <th>Score</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sessionTableBody">
+                            <tr>
+                                <td colspan="3" style="text-align: center;">No sessions yet</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+            </div>
+            <button class="button" onclick="requestDaily()">Refresh Data</button>
+        </div>
+    </div>
+
+    <div class="tab-content" id="tab2">
+        <div class="card">
+            <h3 style="color: #2563eb;">🔄 Recovery Mode</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-label">Attempts</div>
+                    <div class="stat-value" id="recoveryAttempts">0</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Success Rate</div>
+                    <div class="stat-value" id="recoveryRate">0%</div>
+                </div>
+            </div>
+
+            <button class="button" onclick="requestRecovery()">Refresh Recovery</button>
+        </div>
+    </div>
+
+    <div class="tab-content" id="tab3">
+        <div class="card">
+            <h3 style="color: #dc2626;">🩺 Risk Analysis</h3>
+            <div id="diseasesList">
+                <div class="empty-state">No predictions yet. Maintain good posture!</div>
+            </div>
+            <button class="button" onclick="requestDiseases()">Analyze Risks</button>
+        </div>
+    </div>
+
+    <div class="tab-content" id="tab4">
+        <div class="card">
+            <h3>📡 Wi-Fi Setup</h3>
+            <input type="text" id="wifiSSID" placeholder="Wi-Fi Name (SSID)">
+            <input type="password" id="wifiPass" placeholder="Password">
+            <button class="button" onclick="connectWifi()">Connect</button>
+            <div id="wifiStatus" style="margin-top: 15px; font-weight: bold;"></div>
+
+            <hr style="margin: 30px 0; border: 0; border-top: 1px solid #eee;">
+
+            <h3 style="color: #dc2626;">🛑 Power</h3>
+            <p style="color:#6b7280; margin-bottom:15px; font-size: 14px;">
+                Turn off the device safely. You must use the physical button or power cable to turn it back on.
+            </p>
+            <button class="button" onclick="shutdownDevice()" style="background: #dc2626;">Shut Down Device</button>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let latestData = null;
+        let fatigueChart, efficiencyChart;
+
+        // --- CHART INITIALIZATION ---
+        function initCharts() {
+            const ctx1 = document.getElementById('fatigueChart').getContext('2d');
+            fatigueChart = new Chart(ctx1, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Posture Score (%)',
+                        data: [],
+                        borderColor: '#8b5cf6',
+                        backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                        tension: 0.3,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { y: { beginAtZero: true, max: 100 } }
+                }
+            });
+
+            const ctx2 = document.getElementById('efficiencyChart').getContext('2d');
+            efficiencyChart = new Chart(ctx2, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Correct', 'Wrong'],
+                    datasets: [{
+                        data: [0, 0],
+                        backgroundColor: ['#10b981', '#ef4444'],
+                        borderWidth: 0
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+
+        // --- ADVICE DICTIONARY (THE COACH) ---
+        const ADVICE_MAP = {
+            'R1': "Perfect! Keep it up.", 'R2': "Good recline. Relaxed.",
+            'R3': "Nice forward focus.", 'R4': "Good arm support.", 'R5': "Great leg position.",
+            'R6': "Good posture.", 'R7': "Excellent neck alignment.", 'R8': "Good micro-movements.",
+            'R9': "Active sitting. Nice!", 'R10': "Good lumbar support.",
+            'W1': "Lift chest. Look up.", 'W2': "Pull chin back.",
+            'W3': "Lean back into chair.", 'W4': "Level your shoulders.",
+            'W5': "Uncross your legs.", 'W6': "Sit tall! Don't slouch.",
+            'W7': "Face forward.", 'W8': "Sit evenly on hips.",
+            'W9': "Sit up straight.", 'W10': "Raise monitor height.", 'W11': "Straighten head."
+        };
+
+        // --- FULL NAMES DICTIONARY ---
+        const CLASS_NAMES = {
+            'R1': 'Upright Neutral', 'R2': 'Slight Recline', 'R3': 'Slight Forward Tilt',
+            'R4': 'Neutral + Arm Support', 'R5': 'Neutral + Footrest', 'R6': 'Neutral Sitting',
+            'R7': 'Neutral + Eye Level', 'R8': 'Neutral Micro-Shift', 'R9': 'Active Sitting', 'R10': 'Lumbar Support',
+            'W1': 'Thoracic Hunch', 'W2': 'Forward Head', 'W3': 'Deep Forward Lean',
+            'W4': 'Asymmetric Shoulder', 'W5': 'Legs Crossed', 'W6': 'Slouched',
+            'W7': 'Twisted Trunk', 'W8': 'Pelvic Tilt', 'W9': 'Excessive Recline',
+            'W10': 'Monitor Too Low', 'W11': 'Head Tilt'
+        };
+
+        // --- SOCKET EVENTS ---
+        socket.on('connect', () => {
+            document.getElementById('connectionStatus').className = 'connection-status connected';
+            document.getElementById('statusText').textContent = '● Online';
+            socket.emit('request_realtime');
+            setTimeout(() => { requestDaily(); requestRecovery(); requestDiseases(); }, 500);
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('connectionStatus').className = 'connection-status disconnected';
+            document.getElementById('statusText').textContent = '● Offline';
+        });
+
+        socket.on('realtime', (data) => updateDisplay(data));
+        socket.on('summary', (data) => updateSummary(data.data));
+        socket.on('daily', (data) => updateDaily(data));
+        socket.on('recovery', (data) => updateRecovery(data));
+        socket.on('diseases', (data) => updateDiseases(data));
+
+        socket.on('wifi_response', (data) => {
+            const el = document.getElementById('wifiStatus');
+            if (data.success) {
+                el.innerHTML = "<span style='color:green'>Configuration Sent! Device restarting... Connect phone to Home Wi-Fi.</span>";
+            } else {
+                el.innerHTML = "<span style='color:red'>Error: " + data.message + "</span>";
+            }
+        });
+
+        // --- FUNCTIONS ---
+        function shutdownDevice() {
+            if (confirm("Are you sure you want to turn off the Posture Monitor?")) {
+                socket.emit('shutdown_device');
+                alert("Shutting down... Please wait 30 seconds before unplugging power.");
+            }
+        }
+
+        socket.on('shutdown_response', (data) => {
+            document.body.innerHTML = `
+                <div style="display:flex; justify-content:center; align-items:center; height:100vh; background:black; color:white; text-align:center;">
+                    <div>
+                        <h1 style="color:red">OFF</h1>
+                        <p>Device is shutting down.</p>
+                        <p>See you next time!</p>
+                    </div>
+                </div>
+             `;
+        });
+
+        function updateDisplay(data) {
+            if (!data || !data.data) return;
+            const d = data.data;
+
+            // 1. Posture Info
+            const pClass = d.posture_class || 'Unknown';
+            const friendlyName = CLASS_NAMES[pClass] || pClass;
+
+            const el = document.getElementById('postureDisplay');
+            el.textContent = friendlyName;
+            el.className = d.is_correct ? 'posture-display correct' : 'posture-display wrong';
+
+            document.getElementById('postureCode').textContent = "Code: " + pClass;
+
+            // 2. Advice
+            const adviceBox = document.getElementById('adviceBox');
+            const adviceText = document.getElementById('adviceText');
+            let advice = ADVICE_MAP[pClass] || (d.is_correct ? "Doing great!" : "Check your position.");
+
+            adviceText.textContent = advice;
+
+            if (d.is_correct) {
+                adviceBox.style.background = "#f0fdf4";
+                adviceBox.style.borderLeftColor = "#16a34a";
+                adviceText.style.color = "#166534";
+            } else {
+                adviceBox.style.background = "#fef2f2";
+                adviceBox.style.borderLeftColor = "#dc2626";
+                adviceText.style.color = "#991b1b";
+            }
+
+            // 3. Confidence / Recovery Bar Logic
+            const barFill = document.getElementById('confidenceBar');
+            const barContainer = document.querySelector('.confidence-bar'); // Select parent to change BG if needed
+
+            if (d.alarm_info && d.alarm_info.state === 'RECOVERY_5MIN') {
+                // --- SHOW RECOVERY PROGRESS ---
+                const progress = d.alarm_info.recovery_progress || 0;
+                const pct = (progress * 100).toFixed(0) + '%';
+
+                barFill.style.width = pct;
+                barFill.textContent = `RECOVERY: ${pct}`;
+                barFill.style.backgroundColor = '#06b6d4'; // Cyan Color
+
+                // Optional: Make it pulse if filling
+                if (d.is_correct) {
+                    barFill.style.boxShadow = "0 0 10px #06b6d4";
+                } else {
+                    barFill.style.boxShadow = "none";
+                }
+
+            } else {
+                // --- SHOW STANDARD CONFIDENCE ---
+                const conf = (d.confidence * 100).toFixed(0) + '%';
+
+                barFill.style.width = conf;
+                barFill.textContent = `Confidence: ${conf}`;
+                barFill.style.backgroundColor = '#10b981'; // Green Color
+                barFill.style.boxShadow = "none";
+            }
+
+            // 4. Slot Info
+            if (d.slot_info) {
+                document.getElementById('slotInfo').style.display = 'block';
+                document.getElementById('slotType').textContent = d.slot_info.type.toUpperCase();
+                document.getElementById('slotRemaining').textContent = Math.ceil(d.slot_info.remaining) + 's';
+
+                // === NEW LOGIC: SHOW WARNING TIMER ===
+                const warnBanner = document.getElementById('warningBanner');
+
+                if (d.alarm_info && d.alarm_info.state === 'WARNING_2MIN') {
+                    warnBanner.style.display = 'block';
+
+                    // Format seconds into M:SS
+                    const totalSecs = Math.ceil(d.alarm_info.evaluation_timer || 0);
+                    const mins = Math.floor(totalSecs / 60);
+                    const secs = totalSecs % 60;
+                    document.getElementById('evalTimer').textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+
+                } else {
+                    warnBanner.style.display = 'none';
+                }
+                // =====================================
+            }
+
+            // 5. ALARM & TIMER LOGIC (UPDATED)
+            const alarmEl = document.getElementById('alarmInfo');
+            if (d.alarm_info && (d.alarm_info.active || d.alarm_info.state === 'RECOVERY_5MIN')) {
+                alarmEl.style.display = 'block';
+
+                // CHECK IF IN RECOVERY MODE (PENALTY BOX)
+                if (d.alarm_info.state === 'RECOVERY_5MIN') {
+
+                    // --- NEW TIMER LOGIC ---
+                    // We now calculate based on 'recovery_progress' (0.0 to 1.0)
+                    // 300 seconds total (5 minutes)
+                    const progress = d.alarm_info.recovery_progress || 0;
+                    const totalSecondsAccumulated = Math.floor(progress * 300);
+
+                    // Calculate M:SS
+                    const mins = Math.floor(totalSecondsAccumulated / 60);
+                    const secs = totalSecondsAccumulated % 60;
+                    const timeString = `${mins}:${secs.toString().padStart(2, '0')}`;
+
+                    document.getElementById('alarmContent').innerHTML = `
+                        <div class="alarm-banner">
+                            <strong>⚠️ SYSTEM LOCKED</strong><br>
+                            <div class="recovery-timer">${timeString} / 05:00</div>
+                            Sit correctly to unlock
+                        </div>`;
+                } else {
+                    // NORMAL ALARM
+                    document.getElementById('alarmContent').innerHTML = `
+                        <div class="alarm-banner">
+                            <strong>⚠️ ALARM ACTIVE</strong><br>
+                            ${d.alarm_info.wrong_slots_2min}/12 Wrong Slots
+                        </div>`;
+                }
+            } else {
+                alarmEl.style.display = 'none';
+            }
+        }
+
+        function updateSummary(s) {
+            if (!s) return;
+            document.getElementById('duration').textContent = Math.round(s.session_duration_minutes) + 'm';
+            document.getElementById('correctPercent').textContent = s.correct_posture_percent.toFixed(0) + '%';
+        }
+
+        function updateDaily(daily) {
+            if (!daily || !daily.data) return;
+            const d = daily.data;
+            document.getElementById('dailySessions').textContent = d.total_sessions || 0;
+            document.getElementById('dailyTime').textContent = Math.round(d.total_time_minutes || 0) + 'm';
+            document.getElementById('dailyCorrect').textContent = Math.round(d.total_correct_minutes || 0) + 'm';
+            document.getElementById('dailyPercent').textContent = (d.correct_percent || 0).toFixed(0) + '%';
+
+            // 2. Update Charts
+            if (fatigueChart && d.sessions) {
+                // Labels: "S1", "S2", etc.
+                const labels = d.sessions.map((_, i) => `S${i + 1}`);
+                // Scores: The percentage from each session summary
+                const scores = d.sessions.map(s => s.summary.correct_posture_percent);
+
+                fatigueChart.data.labels = labels;
+                fatigueChart.data.datasets[0].data = scores;
+                fatigueChart.update();
+            }
+
+            if (efficiencyChart) {
+                const correct = d.total_correct_minutes || 0;
+                const wrong = (d.total_time_minutes || 0) - correct;
+                efficiencyChart.data.datasets[0].data = [correct, wrong];
+                efficiencyChart.update();
+            }
+
+            // 3. Update Table
+            const tbody = document.getElementById('sessionTableBody');
+            tbody.innerHTML = ''; // Clear old rows
+            if (d.sessions && d.sessions.length > 0) {
+                // Reverse loop to show newest first
+                for (let i = d.sessions.length - 1; i >= 0; i--) {
+                    const s = d.sessions[i];
+                    const startTime = new Date(s.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                    const dur = Math.round(s.summary.session_duration_minutes) + 'm';
+                    const score = s.summary.correct_posture_percent.toFixed(0);
+
+                    let badgeColor = score > 70 ? '#10b981' : (score > 40 ? '#f59e0b' : '#ef4444');
+
+                    const row = `<tr>
+                        <td>${startTime}</td>
+                        <td>${dur}</td>
+                        <td><span class="score-badge" style="background:${badgeColor}">${score}%</span></td>
+                    </tr>`;
+                    tbody.innerHTML += row;
+                }
+            } else {
+                tbody.innerHTML = '<tr><td colspan="3" style="text-align: center; color:#999;">No sessions logged today</td></tr>';
+            }
+        }
+
+        function updateRecovery(rec) {
+            if (!rec) return;
+            const r = rec.data || rec;
+            document.getElementById('recoveryAttempts').textContent = r.total_attempts || 0;
+            document.getElementById('recoveryRate').textContent = (r.success_rate || 0).toFixed(0) + '%';
+
+            if (r.recovery_progress) {
+                document.getElementById('recoveryProgressCard').style.display = 'block';
+                document.getElementById('recoveryRightSlots').textContent = r.recovery_progress.right_slots;
+                document.getElementById('recoveryProgressBar').style.width = r.recovery_progress.progress_percent + '%';
+            }
+        }
+
+        function updateDiseases(dis) {
+            const list = document.getElementById('diseasesList');
+            let data = (dis && dis.data) ? dis.data : dis;
+            if (!Array.isArray(data) || data.length === 0) {
+                list.innerHTML = '<div class="empty-state">No risks detected. Great job!</div>';
+                return;
+            }
+            list.innerHTML = data.map(d => `
+                <div style="background:#fff; border-left:4px solid #dc2626; padding:15px; margin-bottom:10px; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+                    <div style="font-weight:bold; color:#1f2937;">${d.name}</div>
+                    <div style="font-size:13px; color:#4b5563; margin-top:5px;">${d.reason}</div>
+                </div>
+            `).join('');
+        }
+
+        function switchTab(index) {
+            document.querySelectorAll('.tab').forEach((t, i) =>
+                t.classList.toggle('active', i === index)
+            );
+
+            document.querySelectorAll('.tab-content').forEach((c, i) => {
+                c.classList.toggle('active', i === index);
+
+                // 🔥 IMPORTANT: fix chart rendering
+                if (i === index && (fatigueChart || efficiencyChart)) {
+                    setTimeout(() => {
+                        fatigueChart?.resize();
+                        efficiencyChart?.resize();
+                    }, 100);
+                }
+            });
+        }
+
+        function connectWifi() {
+            const ssid = document.getElementById('wifiSSID').value;
+            const pass = document.getElementById('wifiPass').value;
+            if (!ssid || !pass) return alert("Enter both SSID and Password");
+            document.getElementById('wifiStatus').textContent = "Sending...";
+            socket.emit('configure_wifi', { ssid: ssid, password: pass });
+        }
+
+        function requestDaily() { socket.emit('request_daily'); }
+        function requestRecovery() { socket.emit('request_recovery'); }
+        function requestDiseases() { socket.emit('request_diseases'); }
+
+        setInterval(() => { if (socket.connected) socket.emit('request_realtime'); }, 5000);
+        document.addEventListener("DOMContentLoaded", () => {
+            initCharts();
+        });
+    </script>
+</body>
+
+</html>
