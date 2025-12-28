@@ -609,6 +609,43 @@
                 </div>
             </div>
         </div>
+
+        <!-- Face Enrollment Modal -->
+        <div id="faceEnrollModal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.8); z-index: 1001; justify-content: center; align-items: center;">
+            <div style="background: white; padding: 25px; border-radius: 16px; width: 95%; max-width: 500px; max-height: 90vh; overflow-y: auto;">
+                <h3 style="margin-bottom: 10px; color: #06b6d4;">👤 Face Enrollment</h3>
+                <p id="faceEnrollProfileName" style="color: #6b7280; margin-bottom: 15px;"></p>
+                <input type="hidden" id="faceEnrollProfileId">
+
+                <!-- Camera Preview -->
+                <div style="position: relative; background: #000; border-radius: 12px; overflow: hidden; margin-bottom: 15px;">
+                    <video id="faceEnrollVideo" autoplay playsinline style="width: 100%; display: block;"></video>
+                    <canvas id="faceEnrollCanvas" style="display: none;"></canvas>
+                    <div id="faceEnrollOverlay" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; text-align: center; font-size: 14px;">
+                        <div style="border: 3px dashed rgba(255,255,255,0.5); width: 200px; height: 250px; border-radius: 50%; margin: 0 auto 10px;"></div>
+                        Position your face in the oval
+                    </div>
+                </div>
+
+                <!-- Status -->
+                <div id="faceEnrollStatus" style="text-align: center; padding: 10px; margin-bottom: 15px; border-radius: 8px; background: #f3f4f6; color: #4b5563;">
+                    Click "Capture" when ready
+                </div>
+
+                <!-- Progress for enrollment -->
+                <div id="faceEnrollProgress" style="display: none; margin-bottom: 15px;">
+                    <div style="background: #e5e7eb; border-radius: 4px; height: 8px; overflow: hidden;">
+                        <div id="faceEnrollProgressBar" style="background: #06b6d4; height: 100%; width: 0%; transition: width 0.3s;"></div>
+                    </div>
+                    <div id="faceEnrollProgressText" style="text-align: center; font-size: 12px; color: #6b7280; margin-top: 5px;">Capturing...</div>
+                </div>
+
+                <div style="display: flex; gap: 10px;">
+                    <button class="button" onclick="captureAndEnrollFace()" id="faceEnrollCaptureBtn" style="flex: 1; background: #06b6d4;">📸 Capture Face</button>
+                    <button class="button" onclick="closeFaceEnrollModal()" style="flex: 1; background: #6b7280;">Cancel</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <div class="tab-content" id="tab5">
@@ -1049,13 +1086,15 @@
                         <div>
                             <div style="font-weight: bold; color: #1f2937; font-size: 16px;">
                                 ${p.id === activeId ? '✓ ' : ''}${p.name}
+                                ${p.has_face_enrollment ? '<span style="color: #10b981; font-size: 12px; margin-left: 6px;">🔐 Face ID</span>' : ''}
                             </div>
                             <div style="font-size: 12px; color: #6b7280; margin-top: 3px;">
                                 Target: ${p.settings.target_posture_percent || 80}% | Recovery: ${(p.settings.recovery_duration || 300) / 60}m
                             </div>
                         </div>
-                        <div style="display: flex; gap: 8px;">
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             ${p.id !== activeId ? `<button onclick="switchProfile(${p.id})" style="background: #7c3aed; color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 12px;">Activate</button>` : '<span style="background: #10b981; color: white; padding: 8px 12px; border-radius: 6px; font-size: 12px;">Active</span>'}
+                            <button onclick="openFaceEnrollment(${p.id}, '${p.name}')" style="background: ${p.has_face_enrollment ? '#f59e0b' : '#06b6d4'}; color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 12px;">${p.has_face_enrollment ? '🔄 Re-enroll' : '👤 Enroll Face'}</button>
                             <button onclick="editProfile(${p.id})" style="background: #3b82f6; color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 12px;">Edit</button>
                             ${p.id !== activeId ? `<button onclick="deleteProfile(${p.id})" style="background: #ef4444; color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 12px;">×</button>` : ''}
                         </div>
@@ -1115,6 +1154,118 @@
             };
             socket.emit('update_profile', { id: id, name: name, settings: settings });
         }
+
+        // --- FACE ENROLLMENT FUNCTIONS ---
+        let faceEnrollStream = null;
+
+        async function openFaceEnrollment(profileId, profileName) {
+            document.getElementById('faceEnrollProfileId').value = profileId;
+            document.getElementById('faceEnrollProfileName').textContent = `Enrolling face for: ${profileName}`;
+            document.getElementById('faceEnrollStatus').textContent = 'Starting camera...';
+            document.getElementById('faceEnrollStatus').style.background = '#f3f4f6';
+            document.getElementById('faceEnrollStatus').style.color = '#4b5563';
+            document.getElementById('faceEnrollProgress').style.display = 'none';
+            document.getElementById('faceEnrollModal').style.display = 'flex';
+
+            try {
+                faceEnrollStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+                });
+                document.getElementById('faceEnrollVideo').srcObject = faceEnrollStream;
+                document.getElementById('faceEnrollStatus').textContent = 'Position your face in the oval and click Capture';
+            } catch (err) {
+                document.getElementById('faceEnrollStatus').textContent = 'Camera access denied. Please allow camera access.';
+                document.getElementById('faceEnrollStatus').style.background = '#fee2e2';
+                document.getElementById('faceEnrollStatus').style.color = '#dc2626';
+            }
+        }
+
+        function closeFaceEnrollModal() {
+            document.getElementById('faceEnrollModal').style.display = 'none';
+            if (faceEnrollStream) {
+                faceEnrollStream.getTracks().forEach(track => track.stop());
+                faceEnrollStream = null;
+            }
+        }
+
+        async function captureAndEnrollFace() {
+            const profileId = parseInt(document.getElementById('faceEnrollProfileId').value);
+            const video = document.getElementById('faceEnrollVideo');
+            const canvas = document.getElementById('faceEnrollCanvas');
+            const status = document.getElementById('faceEnrollStatus');
+            const captureBtn = document.getElementById('faceEnrollCaptureBtn');
+
+            // Disable button during capture
+            captureBtn.disabled = true;
+            captureBtn.textContent = 'Processing...';
+            status.textContent = 'Capturing face...';
+            status.style.background = '#dbeafe';
+            status.style.color = '#1d4ed8';
+
+            // Show progress
+            document.getElementById('faceEnrollProgress').style.display = 'block';
+            document.getElementById('faceEnrollProgressBar').style.width = '30%';
+            document.getElementById('faceEnrollProgressText').textContent = 'Analyzing face...';
+
+            // Capture frame from video
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0);
+
+            // Get image data as base64
+            const imageData = canvas.toDataURL('image/jpeg', 0.8);
+
+            document.getElementById('faceEnrollProgressBar').style.width = '60%';
+            document.getElementById('faceEnrollProgressText').textContent = 'Extracting features...';
+
+            // Send to server for processing
+            try {
+                const response = await fetch(`/api/profiles/${profileId}/face/enroll`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image: imageData })
+                });
+
+                const result = await response.json();
+
+                document.getElementById('faceEnrollProgressBar').style.width = '100%';
+
+                if (result.success) {
+                    document.getElementById('faceEnrollProgressText').textContent = 'Face enrolled!';
+                    status.textContent = '✓ Face enrolled successfully!';
+                    status.style.background = '#dcfce7';
+                    status.style.color = '#16a34a';
+
+                    // Refresh profiles
+                    socket.emit('request_profiles');
+
+                    // Close modal after delay
+                    setTimeout(() => closeFaceEnrollModal(), 1500);
+                } else {
+                    throw new Error(result.error || 'Enrollment failed');
+                }
+            } catch (err) {
+                status.textContent = '✗ ' + (err.message || 'Failed to enroll face');
+                status.style.background = '#fee2e2';
+                status.style.color = '#dc2626';
+                document.getElementById('faceEnrollProgress').style.display = 'none';
+            }
+
+            captureBtn.disabled = false;
+            captureBtn.textContent = '📸 Capture Face';
+        }
+
+        // Face enrollment socket events
+        socket.on('face_enroll_result', (data) => {
+            if (data.success) {
+                socket.emit('request_profiles');
+            }
+        });
+
+        socket.on('face_enrolled', (data) => {
+            socket.emit('request_profiles');
+        });
 
         setInterval(() => { if (socket.connected) socket.emit('request_realtime'); }, 5000);
         document.addEventListener("DOMContentLoaded", () => {

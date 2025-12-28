@@ -30,6 +30,15 @@ except ImportError:
     PROFILE_MANAGER_AVAILABLE = False
     print("Warning: Profile manager not available.")
 
+# Import Face Authenticator
+FACE_AUTH_AVAILABLE = False
+try:
+    from face_authenticator import FaceAuthenticator, FACE_MESH_AVAILABLE
+    if FACE_MESH_AVAILABLE:
+        FACE_AUTH_AVAILABLE = True
+except ImportError:
+    print("Warning: Face authenticator not available.")
+
 
 class PostureHTTPServer:
     """
@@ -529,6 +538,139 @@ class PostureHTTPServer:
                 emit('profile_switched', {'success': False, 'error': str(e)})
             except Exception as e:
                 emit('profile_switched', {'success': False, 'error': str(e)})
+
+        # --- FACE ENROLLMENT ROUTES ---
+        @self.app.route('/api/profiles/<int:profile_id>/face', methods=['POST'])
+        def enroll_face(profile_id):
+            """Enroll face embedding for a profile."""
+            try:
+                data = request.get_json()
+                embedding_json = data.get('embedding')
+                if not embedding_json:
+                    return jsonify({'error': 'No face embedding provided'}), 400
+
+                success = self.profile_manager.save_face_embedding(profile_id, embedding_json)
+                if success:
+                    self.socketio.emit('face_enrolled', {
+                        'profile_id': profile_id,
+                        'has_face_enrollment': True
+                    })
+                    return jsonify({'success': True, 'message': 'Face enrolled successfully'})
+                return jsonify({'error': 'Profile not found'}), 404
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/profiles/<int:profile_id>/face', methods=['DELETE'])
+        def clear_face(profile_id):
+            """Clear face enrollment for a profile."""
+            try:
+                success = self.profile_manager.clear_face_embedding(profile_id)
+                if success:
+                    self.socketio.emit('face_enrolled', {
+                        'profile_id': profile_id,
+                        'has_face_enrollment': False
+                    })
+                    return jsonify({'success': True, 'message': 'Face enrollment cleared'})
+                return jsonify({'error': 'Profile not found'}), 404
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/profiles/<int:profile_id>/face/status', methods=['GET'])
+        def face_status(profile_id):
+            """Get face enrollment status for a profile."""
+            try:
+                is_enrolled = self.profile_manager.is_face_enrolled(profile_id)
+                return jsonify({
+                    'profile_id': profile_id,
+                    'has_face_enrollment': is_enrolled
+                })
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/profiles/<int:profile_id>/face/enroll', methods=['POST'])
+        def enroll_face_from_image(profile_id):
+            """Process image and enroll face for a profile."""
+            if not FACE_AUTH_AVAILABLE:
+                return jsonify({'error': 'Face authentication not available'}), 503
+
+            try:
+                import cv2
+                import numpy as np
+                import base64
+
+                data = request.get_json()
+                image_data = data.get('image')
+
+                if not image_data:
+                    return jsonify({'error': 'No image provided'}), 400
+
+                # Decode base64 image
+                if ',' in image_data:
+                    image_data = image_data.split(',')[1]
+
+                image_bytes = base64.b64decode(image_data)
+                nparr = np.frombuffer(image_bytes, np.uint8)
+                frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+                if frame is None:
+                    return jsonify({'error': 'Invalid image data'}), 400
+
+                # Create face authenticator and extract embedding
+                face_auth = FaceAuthenticator()
+                success, embedding, message = face_auth.enroll_face(frame)
+
+                if not success:
+                    return jsonify({'success': False, 'error': message}), 400
+
+                # Convert embedding to JSON and save
+                embedding_json = FaceAuthenticator.embedding_to_json(embedding)
+                saved = self.profile_manager.save_face_embedding(profile_id, embedding_json)
+
+                if saved:
+                    self.socketio.emit('face_enrolled', {
+                        'profile_id': profile_id,
+                        'has_face_enrollment': True
+                    })
+                    return jsonify({'success': True, 'message': 'Face enrolled successfully'})
+                else:
+                    return jsonify({'error': 'Failed to save embedding'}), 500
+
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                return jsonify({'error': str(e)}), 500
+
+        @self.socketio.on('enroll_face')
+        def handle_enroll_face(data):
+            """Enroll face via WebSocket."""
+            try:
+                profile_id = data.get('profile_id')
+                embedding_json = data.get('embedding')
+                if not embedding_json:
+                    emit('face_enroll_result', {'success': False, 'error': 'No embedding provided'})
+                    return
+
+                success = self.profile_manager.save_face_embedding(profile_id, embedding_json)
+                emit('face_enroll_result', {
+                    'success': success,
+                    'profile_id': profile_id,
+                    'message': 'Face enrolled successfully' if success else 'Failed to enroll face'
+                }, broadcast=True)
+            except Exception as e:
+                emit('face_enroll_result', {'success': False, 'error': str(e)})
+
+        @self.socketio.on('clear_face')
+        def handle_clear_face(data):
+            """Clear face enrollment via WebSocket."""
+            try:
+                profile_id = data.get('profile_id')
+                success = self.profile_manager.clear_face_embedding(profile_id)
+                emit('face_cleared', {
+                    'success': success,
+                    'profile_id': profile_id
+                }, broadcast=True)
+            except Exception as e:
+                emit('face_cleared', {'success': False, 'error': str(e)})
 
     def start_server(self, debug=False):
         """Start HTTP server."""

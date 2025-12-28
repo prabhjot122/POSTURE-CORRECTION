@@ -115,6 +115,15 @@ try:
 except Exception as e:
     print(f"Profile manager not available: {e}")
 
+# --- FACE AUTHENTICATOR ---
+FACE_AUTH_AVAILABLE = False
+try:
+    from face_authenticator import get_face_authenticator, FACE_MESH_AVAILABLE
+    if FACE_MESH_AVAILABLE:
+        FACE_AUTH_AVAILABLE = True
+except Exception as e:
+    print(f"Face authenticator not available: {e}")
+
 # ====================================================
 # 4. STOP ANIMATION & DEFINE HELPERS
 # ====================================================
@@ -820,6 +829,36 @@ def detect_realtime(camera_id=0, debug=False, health_monitoring=True, bluetooth_
         except Exception as e:
             print(f"Profile Manager initialization failed: {e}")
 
+    # Initialize Face Authenticator
+    face_authenticator = None
+    if FACE_AUTH_AVAILABLE:
+        try:
+            face_authenticator = get_face_authenticator()
+            # Load enrolled face from active profile
+            if profile_manager:
+                active_profile = profile_manager.get_active_profile()
+                if active_profile:
+                    embedding_json = profile_manager.get_face_embedding(active_profile['id'])
+                    if embedding_json:
+                        face_authenticator.set_enrolled_embedding(embedding_json)
+                        print(f"Face authentication loaded for profile: {active_profile['name']}")
+                    else:
+                        print(f"No face enrolled for profile: {active_profile['name']}")
+
+                # Register callback to update face auth on profile switch
+                def on_profile_switch_face(new_profile):
+                    if new_profile and face_authenticator:
+                        face_authenticator.reset_auth_state()
+                        embedding_json = profile_manager.get_face_embedding(new_profile['id'])
+                        face_authenticator.set_enrolled_embedding(embedding_json)
+                        print(f"Face authentication updated for: {new_profile['name']}")
+
+                profile_manager.register_callback(on_profile_switch_face)
+            print("Face Authenticator initialized!")
+        except Exception as e:
+            print(f"Face Authenticator initialization failed: {e}")
+            face_authenticator = None
+
     # Initialize Servers
     bluetooth_server = None
     if bluetooth_enabled and BLUETOOTH_SERVER_AVAILABLE:
@@ -864,6 +903,10 @@ def detect_realtime(camera_id=0, debug=False, health_monitoring=True, bluetooth_
     signal.signal(signal.SIGTERM, graceful_exit)
     signal.signal(signal.SIGINT, graceful_exit)
 
+    # Face authentication state tracking
+    face_auth_status = {'authenticated': True, 'message': '', 'bbox': None}  # Default to authenticated if no face auth
+    last_face_auth_display = time.time()
+
     try:
         while True:
             ret, frame = cap.read()
@@ -872,8 +915,49 @@ def detect_realtime(camera_id=0, debug=False, health_monitoring=True, bluetooth_
             frame_count += 1
             frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             h, w = frame.shape[:2]
+
+            # --- FACE VERIFICATION (runs periodically) ---
+            if face_authenticator and face_authenticator.enrolled_embedding is not None:
+                verification_result = face_authenticator.verify_face(frame)
+                if verification_result['status'] not in ['skipped', 'locked']:
+                    face_auth_status = verification_result
+                    last_face_auth_display = time.time()
+                elif verification_result['status'] == 'locked':
+                    face_auth_status['authenticated'] = True
+
+                # Draw face bounding box if detected recently
+                if face_auth_status.get('bbox') and (time.time() - last_face_auth_display) < 3:
+                    frame = face_authenticator.draw_face_box(
+                        frame,
+                        face_auth_status['bbox'],
+                        face_auth_status['authenticated']
+                    )
+
+                # Display authentication status
+                auth_color = (0, 255, 0) if face_auth_status['authenticated'] else (0, 0, 255)
+                auth_text = "🔐 Verified" if face_auth_status['authenticated'] else "⚠ Not Verified"
+                cv2.putText(frame, auth_text, (w - 150, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, auth_color, 2)
+
             results = pose.process(frame_rgb)
-            
+
+            # Skip posture processing if face not authenticated (and face auth is enabled)
+            skip_posture_processing = (
+                face_authenticator is not None and
+                face_authenticator.enrolled_embedding is not None and
+                not face_auth_status.get('authenticated', True)
+            )
+
+            if skip_posture_processing:
+                # Show "waiting for authentication" message
+                cv2.putText(frame, "Posture detection paused - Face not verified",
+                           (20, h - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
+                neo.fill_strip(25, 25, 0)  # Yellow - waiting
+                neo.update_strip()
+                cv2.imshow('Posture Detection', frame)
+                if cv2.waitKey(1) & 0xFF == ord('q'):
+                    break
+                continue
+
             if results.pose_landmarks:
                 mp_drawing.draw_landmarks(frame, results.pose_landmarks, mp_pose.POSE_CONNECTIONS)
                 keypoints = converter.convert(results.pose_landmarks, w, h)

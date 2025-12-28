@@ -74,19 +74,26 @@ class ProfileManager:
         """Create database tables if they don't exist."""
         conn = self._get_connection()
         cursor = conn.cursor()
-        
-        # Profiles table
+
+        # Profiles table with face_embedding support
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS profiles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL UNIQUE,
                 settings TEXT NOT NULL,
+                face_embedding TEXT,
                 is_active INTEGER DEFAULT 0,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
         ''')
-        
+
+        # Migration: Add face_embedding column if it doesn't exist
+        cursor.execute("PRAGMA table_info(profiles)")
+        columns = [col[1] for col in cursor.fetchall()]
+        if 'face_embedding' not in columns:
+            cursor.execute('ALTER TABLE profiles ADD COLUMN face_embedding TEXT')
+
         # System settings table (for active profile tracking)
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS system_settings (
@@ -94,7 +101,7 @@ class ProfileManager:
                 value TEXT NOT NULL
             )
         ''')
-        
+
         conn.commit()
         conn.close()
     
@@ -119,14 +126,23 @@ class ProfileManager:
     
     def _row_to_dict(self, row: sqlite3.Row) -> Dict:
         """Convert a database row to a profile dictionary."""
-        return {
+        result = {
             "id": row['id'],
             "name": row['name'],
             "settings": json.loads(row['settings']),
             "is_active": bool(row['is_active']),
             "created_at": row['created_at'],
-            "updated_at": row['updated_at']
+            "updated_at": row['updated_at'],
+            "has_face_enrollment": False
         }
+        # Check if face_embedding column exists and has data
+        try:
+            face_embedding = row['face_embedding']
+            result['has_face_enrollment'] = face_embedding is not None and len(face_embedding) > 0
+            # Don't include raw embedding in dict for security - use separate method
+        except (KeyError, IndexError):
+            pass
+        return result
     
     def _notify_callbacks(self):
         """Notify all registered callbacks about profile change."""
@@ -318,6 +334,85 @@ class ProfileManager:
         """Get a specific setting value from active profile."""
         settings = self.get_active_settings()
         return settings.get(key, default)
+
+    # ==========================================
+    # FACE ENROLLMENT METHODS
+    # ==========================================
+
+    def save_face_embedding(self, profile_id: int, embedding_json: str) -> bool:
+        """
+        Save face embedding data for a profile.
+
+        Args:
+            profile_id: The profile ID to update
+            embedding_json: JSON string of the face embedding array
+
+        Returns:
+            True if successful, False otherwise
+        """
+        conn = self._get_connection()
+        cursor = conn.cursor()
+
+        now = datetime.utcnow().isoformat()
+        cursor.execute('''
+            UPDATE profiles
+            SET face_embedding = ?, updated_at = ?
+            WHERE id = ?
+        ''', (embedding_json, now, profile_id))
+
+        success = cursor.rowcount > 0
+        conn.commit()
+        conn.close()
+
+        # Refresh active profile if this is the active one
+        if self.active_profile_id == profile_id:
+            self._load_active_profile()
+
+        return success
+
+    def get_face_embedding(self, profile_id: int) -> Optional[str]:
+        """
+        Get face embedding JSON for a profile.
+
+        Args:
+            profile_id: The profile ID to get embedding for
+
+        Returns:
+            JSON string of face embedding or None if not enrolled
+        """
+        conn = self._get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute("SELECT face_embedding FROM profiles WHERE id = ?", (profile_id,))
+        row = cursor.fetchone()
+        conn.close()
+
+        if row and row['face_embedding']:
+            return row['face_embedding']
+        return None
+
+    def clear_face_embedding(self, profile_id: int) -> bool:
+        """
+        Clear face embedding for a profile (un-enroll face).
+
+        Args:
+            profile_id: The profile ID to clear
+
+        Returns:
+            True if successful
+        """
+        return self.save_face_embedding(profile_id, None)
+
+    def get_active_face_embedding(self) -> Optional[str]:
+        """Get face embedding for the currently active profile."""
+        if self.active_profile_id is None:
+            return None
+        return self.get_face_embedding(self.active_profile_id)
+
+    def is_face_enrolled(self, profile_id: int) -> bool:
+        """Check if a profile has a face enrolled."""
+        embedding = self.get_face_embedding(profile_id)
+        return embedding is not None and len(embedding) > 0
 
 
 # Convenience function to get the singleton instance
