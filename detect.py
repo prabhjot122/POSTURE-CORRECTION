@@ -102,10 +102,18 @@ try:
     from http_server import create_http_server
     HTTP_SERVER_AVAILABLE = True
 except Exception as e:
-    # We catch 'Exception' instead of just 'ImportError' 
+    # We catch 'Exception' instead of just 'ImportError'
     # in case http_server.py has a syntax error inside it.
     print(f"HTTP server error: {e}")
     HTTP_SERVER_AVAILABLE = False
+
+# --- PROFILE MANAGER ---
+PROFILE_MANAGER_AVAILABLE = False
+try:
+    from profile_manager import get_profile_manager
+    PROFILE_MANAGER_AVAILABLE = True
+except Exception as e:
+    print(f"Profile manager not available: {e}")
 
 # ====================================================
 # 4. STOP ANIMATION & DEFINE HELPERS
@@ -790,7 +798,28 @@ def detect_realtime(camera_id=0, debug=False, health_monitoring=True, bluetooth_
     if health_monitoring:
         health_monitor = PostureHealthMonitor()
         print("Health monitoring enabled!")
-    
+
+    # Initialize Profile Manager and apply active profile settings
+    profile_manager = None
+    if PROFILE_MANAGER_AVAILABLE:
+        try:
+            profile_manager = get_profile_manager()
+            active_profile = profile_manager.get_active_profile()
+            if active_profile and health_monitor:
+                health_monitor.apply_profile_settings(active_profile['settings'])
+                print(f"Profile '{active_profile['name']}' settings applied!")
+
+            # Register callback for profile switches
+            def on_profile_switch(new_profile):
+                if new_profile and health_monitor:
+                    health_monitor.apply_profile_settings(new_profile['settings'])
+                    print(f"Switched to profile: {new_profile['name']}")
+
+            profile_manager.register_callback(on_profile_switch)
+            print("Profile Manager initialized!")
+        except Exception as e:
+            print(f"Profile Manager initialization failed: {e}")
+
     # Initialize Servers
     bluetooth_server = None
     if bluetooth_enabled and BLUETOOTH_SERVER_AVAILABLE:

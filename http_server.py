@@ -22,6 +22,14 @@ except ImportError:
     HTTP_SERVER_AVAILABLE = False
     print("Warning: Flask/SocketIO not installed. Install with: pip install flask flask-socketio flask-cors")
 
+# Import Profile Manager
+try:
+    from profile_manager import get_profile_manager, MAX_PROFILES
+    PROFILE_MANAGER_AVAILABLE = True
+except ImportError:
+    PROFILE_MANAGER_AVAILABLE = False
+    print("Warning: Profile manager not available.")
+
 
 class PostureHTTPServer:
     """
@@ -55,11 +63,21 @@ class PostureHTTPServer:
         self.recovery_report = None
         self.disease_predictions = None
         self.realtime_data_history = deque(maxlen=100)
-        
+
+        # Profile Manager
+        self.profile_manager = None
+        if PROFILE_MANAGER_AVAILABLE:
+            try:
+                self.profile_manager = get_profile_manager()
+                print("Profile Manager initialized successfully")
+            except Exception as e:
+                print(f"Failed to initialize Profile Manager: {e}")
+
         # Setup routes
         self._setup_routes()
         self._setup_socketio()
-        
+        self._setup_profile_routes()
+
         print(f"HTTP Server initialized on {host}:{port}")
     
     def _setup_routes(self):
@@ -350,7 +368,168 @@ class PostureHTTPServer:
                 emit('diseases', self.disease_predictions)
             else:
                 emit('diseases', {'type': 'diseases', 'data': []})
-    
+
+    def _setup_profile_routes(self):
+        """Setup profile management HTTP routes and WebSocket events."""
+        if not self.profile_manager:
+            print("Profile manager not available, skipping profile routes")
+            return
+
+        # --- HTTP REST API ROUTES ---
+        @self.app.route('/api/profiles', methods=['GET'])
+        def get_profiles():
+            """Get all profiles with active profile indicator."""
+            try:
+                profiles = self.profile_manager.get_all_profiles()
+                active = self.profile_manager.get_active_profile()
+                return jsonify({
+                    'profiles': profiles,
+                    'active_profile_id': active['id'] if active else None,
+                    'max_profiles': MAX_PROFILES,
+                    'can_create': self.profile_manager.can_create_profile()
+                })
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/profiles', methods=['POST'])
+        def create_profile():
+            """Create a new profile."""
+            try:
+                data = request.get_json()
+                name = data.get('name', '').strip()
+                settings = data.get('settings')
+                profile = self.profile_manager.create_profile(name, settings)
+                self.socketio.emit('profiles_updated', {'action': 'created', 'profile': profile})
+                return jsonify(profile), 201
+            except ValueError as e:
+                return jsonify({'error': str(e)}), 400
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/profiles/<int:profile_id>', methods=['GET'])
+        def get_profile(profile_id):
+            """Get a specific profile."""
+            profile = self.profile_manager.get_profile(profile_id)
+            if profile:
+                return jsonify(profile)
+            return jsonify({'error': 'Profile not found'}), 404
+
+        @self.app.route('/api/profiles/<int:profile_id>', methods=['PUT'])
+        def update_profile(profile_id):
+            """Update a profile's name and/or settings."""
+            try:
+                data = request.get_json()
+                name = data.get('name')
+                settings = data.get('settings')
+                profile = self.profile_manager.update_profile(profile_id, name, settings)
+                self.socketio.emit('profiles_updated', {'action': 'updated', 'profile': profile})
+                return jsonify(profile)
+            except ValueError as e:
+                return jsonify({'error': str(e)}), 400
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/profiles/<int:profile_id>', methods=['DELETE'])
+        def delete_profile(profile_id):
+            """Delete a profile."""
+            try:
+                deleted = self.profile_manager.delete_profile(profile_id)
+                if deleted:
+                    self.socketio.emit('profiles_updated', {'action': 'deleted', 'profile_id': profile_id})
+                    return jsonify({'success': True})
+                return jsonify({'error': 'Profile not found'}), 404
+            except ValueError as e:
+                return jsonify({'error': str(e)}), 400
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/profiles/<int:profile_id>/activate', methods=['POST'])
+        def activate_profile(profile_id):
+            """Switch to a different profile."""
+            try:
+                profile = self.profile_manager.switch_profile(profile_id)
+                self.socketio.emit('profile_switched', {'profile': profile})
+                return jsonify(profile)
+            except ValueError as e:
+                return jsonify({'error': str(e)}), 400
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/profiles/active', methods=['GET'])
+        def get_active_profile():
+            """Get the currently active profile."""
+            active = self.profile_manager.get_active_profile()
+            if active:
+                return jsonify(active)
+            return jsonify({'error': 'No active profile'}), 404
+
+        # --- WEBSOCKET EVENTS ---
+        @self.socketio.on('request_profiles')
+        def handle_profiles_request():
+            """Send all profiles to client."""
+            try:
+                profiles = self.profile_manager.get_all_profiles()
+                active = self.profile_manager.get_active_profile()
+                emit('profiles', {
+                    'profiles': profiles,
+                    'active_profile_id': active['id'] if active else None,
+                    'max_profiles': MAX_PROFILES,
+                    'can_create': self.profile_manager.can_create_profile()
+                })
+            except Exception as e:
+                emit('profiles_error', {'error': str(e)})
+
+        @self.socketio.on('create_profile')
+        def handle_create_profile(data):
+            """Create a new profile via WebSocket."""
+            try:
+                name = data.get('name', '').strip()
+                settings = data.get('settings')
+                profile = self.profile_manager.create_profile(name, settings)
+                emit('profile_created', {'success': True, 'profile': profile}, broadcast=True)
+            except ValueError as e:
+                emit('profile_created', {'success': False, 'error': str(e)})
+            except Exception as e:
+                emit('profile_created', {'success': False, 'error': str(e)})
+
+        @self.socketio.on('update_profile')
+        def handle_update_profile(data):
+            """Update a profile via WebSocket."""
+            try:
+                profile_id = data.get('id')
+                name = data.get('name')
+                settings = data.get('settings')
+                profile = self.profile_manager.update_profile(profile_id, name, settings)
+                emit('profile_updated', {'success': True, 'profile': profile}, broadcast=True)
+            except ValueError as e:
+                emit('profile_updated', {'success': False, 'error': str(e)})
+            except Exception as e:
+                emit('profile_updated', {'success': False, 'error': str(e)})
+
+        @self.socketio.on('delete_profile')
+        def handle_delete_profile(data):
+            """Delete a profile via WebSocket."""
+            try:
+                profile_id = data.get('id')
+                deleted = self.profile_manager.delete_profile(profile_id)
+                emit('profile_deleted', {'success': deleted, 'profile_id': profile_id}, broadcast=True)
+            except ValueError as e:
+                emit('profile_deleted', {'success': False, 'error': str(e)})
+            except Exception as e:
+                emit('profile_deleted', {'success': False, 'error': str(e)})
+
+        @self.socketio.on('switch_profile')
+        def handle_switch_profile(data):
+            """Switch to a different profile via WebSocket."""
+            try:
+                profile_id = data.get('id')
+                profile = self.profile_manager.switch_profile(profile_id)
+                emit('profile_switched', {'success': True, 'profile': profile}, broadcast=True)
+            except ValueError as e:
+                emit('profile_switched', {'success': False, 'error': str(e)})
+            except Exception as e:
+                emit('profile_switched', {'success': False, 'error': str(e)})
+
     def start_server(self, debug=False):
         """Start HTTP server."""
         print(f"\n{'='*60}")

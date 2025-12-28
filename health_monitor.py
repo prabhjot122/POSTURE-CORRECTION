@@ -575,3 +575,55 @@ class PostureHealthMonitor:
         
         # Initialize daily data
         self._initialize_daily_data()
+
+    def apply_profile_settings(self, settings: dict):
+        """
+        Apply settings from a profile without resetting the session.
+        This allows dynamic configuration changes without restart.
+
+        Supported settings:
+        - slot_duration: Time in seconds for each posture evaluation slot
+        - recovery_duration: Total time required for recovery (seconds)
+        - warning_window_slots: Number of slots for warning evaluation
+        - alarm_enabled: Whether alarms are active
+        - alarm_sensitivity: low/medium/high (affects thresholds)
+        - target_posture_percent: Target percentage for correct posture
+        """
+        if not settings:
+            return
+
+        # Apply slot duration
+        if 'slot_duration' in settings:
+            self.slot_duration = float(settings['slot_duration'])
+            print(f"[Profile] Slot duration set to {self.slot_duration}s")
+
+        # Apply recovery duration
+        if 'recovery_duration' in settings:
+            self.RECOVERY_DURATION = float(settings['recovery_duration'])
+            print(f"[Profile] Recovery duration set to {self.RECOVERY_DURATION}s")
+
+        # Apply warning window slots
+        if 'warning_window_slots' in settings:
+            self.window_2min_slots = int(settings['warning_window_slots'])
+            print(f"[Profile] Warning window slots set to {self.window_2min_slots}")
+
+        # Apply alarm sensitivity (adjusts thresholds)
+        if 'alarm_sensitivity' in settings:
+            sensitivity = settings['alarm_sensitivity']
+            if sensitivity == 'low':
+                # More tolerant - requires more wrong slots to trigger
+                self.window_2min_slots = 15
+            elif sensitivity == 'high':
+                # Less tolerant - triggers faster
+                self.window_2min_slots = 9
+            else:  # medium (default)
+                self.window_2min_slots = 12
+            print(f"[Profile] Alarm sensitivity set to {sensitivity}")
+
+        # Store additional settings for reference
+        self._profile_settings = settings
+        print(f"[Profile] Settings applied successfully")
+
+    def get_applied_settings(self) -> dict:
+        """Get the currently applied profile settings."""
+        return getattr(self, '_profile_settings', {})
