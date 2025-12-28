@@ -33,11 +33,21 @@ except ImportError:
 # Import Face Authenticator
 FACE_AUTH_AVAILABLE = False
 try:
-    from face_authenticator import FaceAuthenticator, FACE_MESH_AVAILABLE
+    from face_authenticator import FaceAuthenticator, FACE_MESH_AVAILABLE, get_face_authenticator
     if FACE_MESH_AVAILABLE:
         FACE_AUTH_AVAILABLE = True
 except ImportError:
     print("Warning: Face authenticator not available.")
+
+# Import System State Manager
+SYSTEM_STATE_AVAILABLE = False
+try:
+    from system_state_manager import (
+        get_system_state_manager, SystemState, SignUpStep, reset_state_manager
+    )
+    SYSTEM_STATE_AVAILABLE = True
+except ImportError:
+    print("Warning: System state manager not available.")
 
 
 class PostureHTTPServer:
@@ -671,6 +681,150 @@ class PostureHTTPServer:
                 }, broadcast=True)
             except Exception as e:
                 emit('face_cleared', {'success': False, 'error': str(e)})
+
+        # --- SYSTEM STATE MANAGEMENT ROUTES ---
+        @self.app.route('/api/system/state', methods=['GET'])
+        def get_system_state():
+            """Get current system state."""
+            if not SYSTEM_STATE_AVAILABLE:
+                return jsonify({'error': 'System state manager not available'}), 503
+            try:
+                state_manager = get_system_state_manager()
+                return jsonify(state_manager.get_status())
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/system/first-run', methods=['GET'])
+        def check_first_run():
+            """Check if this is first run (no complete profiles)."""
+            try:
+                is_first_run = self.profile_manager.get_profile_count() == 0
+                has_complete = self.profile_manager.has_any_complete_profile() if hasattr(self.profile_manager, 'has_any_complete_profile') else not is_first_run
+                return jsonify({
+                    'is_first_run': is_first_run,
+                    'has_complete_profile': has_complete,
+                    'profile_count': self.profile_manager.get_profile_count()
+                })
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/system/signup/start', methods=['POST'])
+        def start_signup():
+            """Start the signup process for a new profile."""
+            if not SYSTEM_STATE_AVAILABLE:
+                return jsonify({'error': 'System state manager not available'}), 503
+            try:
+                data = request.get_json() or {}
+                profile_name = data.get('name')
+
+                state_manager = get_system_state_manager()
+                result = state_manager.start_signup(profile_name)
+
+                if result['success']:
+                    self.socketio.emit('system_state_changed', state_manager.get_status())
+
+                return jsonify(result)
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/system/signup/complete', methods=['POST'])
+        def complete_signup():
+            """Complete signup after face enrollment."""
+            if not SYSTEM_STATE_AVAILABLE:
+                return jsonify({'error': 'System state manager not available'}), 503
+            try:
+                data = request.get_json()
+                profile_id = data.get('profile_id')
+
+                state_manager = get_system_state_manager()
+                result = state_manager.complete_signup(profile_id)
+
+                if result['success']:
+                    self.socketio.emit('system_state_changed', state_manager.get_status())
+
+                return jsonify(result)
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/system/signup/cancel', methods=['POST'])
+        def cancel_signup():
+            """Cancel signup process."""
+            if not SYSTEM_STATE_AVAILABLE:
+                return jsonify({'error': 'System state manager not available'}), 503
+            try:
+                state_manager = get_system_state_manager()
+                result = state_manager.cancel_signup()
+
+                if result['success']:
+                    self.socketio.emit('system_state_changed', state_manager.get_status())
+
+                return jsonify(result)
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/system/select-profile/<int:profile_id>', methods=['POST'])
+        def select_profile_for_lock(profile_id):
+            """Select a profile to lock the system to."""
+            if not SYSTEM_STATE_AVAILABLE:
+                return jsonify({'error': 'System state manager not available'}), 503
+            try:
+                state_manager = get_system_state_manager()
+                result = state_manager.select_profile(profile_id)
+
+                if result['success']:
+                    self.socketio.emit('system_state_changed', state_manager.get_status())
+
+                return jsonify(result)
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.app.route('/api/system/reset', methods=['POST'])
+        def reset_system():
+            """Reset the entire system - delete all profiles."""
+            if not SYSTEM_STATE_AVAILABLE:
+                return jsonify({'error': 'System state manager not available'}), 503
+            try:
+                data = request.get_json() or {}
+                confirm = data.get('confirm', False)
+
+                if not confirm:
+                    return jsonify({'error': 'Must confirm reset with confirm=true'}), 400
+
+                state_manager = get_system_state_manager()
+                result = state_manager.reset_system()
+
+                if result['success']:
+                    self.socketio.emit('system_reset', {'success': True})
+                    self.socketio.emit('system_state_changed', state_manager.get_status())
+
+                return jsonify(result)
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
+
+        @self.socketio.on('get_system_state')
+        def handle_get_system_state():
+            """Get system state via WebSocket."""
+            if SYSTEM_STATE_AVAILABLE:
+                state_manager = get_system_state_manager()
+                emit('system_state', state_manager.get_status())
+            else:
+                emit('system_state', {'error': 'Not available'})
+
+        @self.socketio.on('select_profile')
+        def handle_select_profile(data):
+            """Select profile for system lock via WebSocket."""
+            if not SYSTEM_STATE_AVAILABLE:
+                emit('profile_selected', {'success': False, 'error': 'Not available'})
+                return
+            try:
+                profile_id = data.get('profile_id')
+                state_manager = get_system_state_manager()
+                result = state_manager.select_profile(profile_id)
+                emit('profile_selected', result, broadcast=True)
+                if result['success']:
+                    emit('system_state_changed', state_manager.get_status(), broadcast=True)
+            except Exception as e:
+                emit('profile_selected', {'success': False, 'error': str(e)})
 
     def start_server(self, debug=False):
         """Start HTTP server."""

@@ -363,6 +363,9 @@
 <body>
     <div class="header">
         <h1>🏥 Posture Monitor</h1>
+        <div id="lockedProfileIndicator" style="display: none; margin: 8px 0; padding: 6px 14px; background: rgba(255,255,255,0.2); border-radius: 20px; font-size: 13px;">
+            🔒 <span id="lockedProfileName">--</span>
+        </div>
         <div class="connection-status" id="connectionStatus"><span id="statusText">Connecting...</span></div>
     </div>
 
@@ -646,6 +649,97 @@
                 </div>
             </div>
         </div>
+
+        <!-- First Run Wizard Modal -->
+        <div id="firstRunWizard" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.9); z-index: 2000; justify-content: center; align-items: center;">
+            <div style="background: white; padding: 30px; border-radius: 20px; width: 95%; max-width: 500px; max-height: 90vh; overflow-y: auto; text-align: center;">
+                <!-- Step 1: Welcome -->
+                <div id="wizardStep1" class="wizard-step">
+                    <h2 style="margin-bottom: 20px; color: #1e40af;">🎉 Welcome to Posture Monitor!</h2>
+                    <p style="color: #6b7280; margin-bottom: 25px; line-height: 1.6;">
+                        Let's set up your first profile. This will allow the system to recognize you and track your posture personally.
+                    </p>
+                    <div style="background: #f0f9ff; padding: 20px; border-radius: 12px; margin-bottom: 25px;">
+                        <h4 style="color: #0369a1; margin-bottom: 10px;">📋 What we'll do:</h4>
+                        <ul style="text-align: left; color: #4b5563; padding-left: 20px; line-height: 1.8;">
+                            <li>Create your personal profile</li>
+                            <li>Enroll your face for recognition</li>
+                            <li>Lock posture detection to you only</li>
+                        </ul>
+                    </div>
+                    <button class="button" onclick="wizardNextStep(2)" style="width: 100%; padding: 15px;">
+                        🚀 Get Started
+                    </button>
+                </div>
+
+                <!-- Step 2: Enter Name -->
+                <div id="wizardStep2" class="wizard-step" style="display: none;">
+                    <h2 style="margin-bottom: 20px; color: #1e40af;">👤 Create Your Profile</h2>
+                    <p style="color: #6b7280; margin-bottom: 25px;">Enter a name for your profile:</p>
+                    <input type="text" id="wizardProfileName" placeholder="Your Name"
+                           style="width: 100%; padding: 15px; border: 2px solid #d1d5db; border-radius: 12px; font-size: 18px; margin-bottom: 20px; text-align: center;">
+                    <div style="display: flex; gap: 10px;">
+                        <button class="button" onclick="wizardCreateProfile()" style="flex: 2; padding: 15px; background: #10b981;">
+                            ✓ Create Profile
+                        </button>
+                    </div>
+                    <p id="wizardNameError" style="color: #ef4444; margin-top: 15px; display: none;"></p>
+                </div>
+
+                <!-- Step 3: Position Face -->
+                <div id="wizardStep3" class="wizard-step" style="display: none;">
+                    <h2 style="margin-bottom: 15px; color: #1e40af;">📸 Face Enrollment</h2>
+                    <p style="color: #6b7280; margin-bottom: 15px;">Position your face in the camera. Make sure:</p>
+                    <div style="background: #fef3c7; padding: 15px; border-radius: 12px; margin-bottom: 15px; text-align: left;">
+                        <ul style="color: #92400e; padding-left: 20px; line-height: 1.6; margin: 0;">
+                            <li>You are <strong>alone</strong> in the frame</li>
+                            <li>Face is <strong>centered</strong> and clearly visible</li>
+                            <li>Good <strong>lighting</strong> on your face</li>
+                        </ul>
+                    </div>
+                    <div style="background: #000; border-radius: 12px; overflow: hidden; margin-bottom: 15px; position: relative;">
+                        <video id="wizardVideo" autoplay playsinline style="width: 100%; display: block;"></video>
+                        <canvas id="wizardCanvas" style="display: none;"></canvas>
+                        <div id="wizardFaceStatus" style="position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+                             background: rgba(0,0,0,0.7); color: white; padding: 8px 16px; border-radius: 20px; font-size: 14px;">
+                            Initializing camera...
+                        </div>
+                    </div>
+                    <div id="wizardProgress" style="display: none; margin-bottom: 15px;">
+                        <div style="background: #e5e7eb; border-radius: 10px; height: 20px; overflow: hidden;">
+                            <div id="wizardProgressBar" style="background: linear-gradient(90deg, #06b6d4, #10b981); height: 100%; width: 0%; transition: width 0.3s;"></div>
+                        </div>
+                        <p id="wizardProgressText" style="text-align: center; margin-top: 5px; color: #6b7280;"></p>
+                    </div>
+                    <button class="button" onclick="wizardCaptureFace()" id="wizardCaptureBtn" style="width: 100%; padding: 15px; background: #06b6d4;">
+                        📸 Capture Face
+                    </button>
+                </div>
+
+                <!-- Step 4: Complete -->
+                <div id="wizardStep4" class="wizard-step" style="display: none;">
+                    <div style="font-size: 80px; margin-bottom: 20px;">✅</div>
+                    <h2 style="margin-bottom: 20px; color: #10b981;">Setup Complete!</h2>
+                    <p style="color: #6b7280; margin-bottom: 25px; line-height: 1.6;">
+                        Your profile is ready. The system will now only track posture when it recognizes your face.
+                    </p>
+                    <div style="background: #f0fdf4; padding: 20px; border-radius: 12px; margin-bottom: 25px;">
+                        <p style="color: #15803d; margin: 0;">
+                            <strong>Profile:</strong> <span id="wizardCompleteName"></span><br>
+                            <strong>Face:</strong> Enrolled ✓
+                        </p>
+                    </div>
+                    <button class="button" onclick="wizardComplete()" style="width: 100%; padding: 15px; background: #10b981;">
+                        🎯 Start Posture Detection
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- System State Banner -->
+        <div id="systemStateBanner" style="display: none; position: fixed; top: 0; left: 0; right: 0;
+             padding: 12px 20px; z-index: 1500; text-align: center; font-weight: 600;">
+        </div>
     </div>
 
     <div class="tab-content" id="tab5">
@@ -671,6 +765,11 @@
         let latestData = null;
         let fatigueChart, efficiencyChart;
         let profilesData = { profiles: [], active_profile_id: null, max_profiles: 5, can_create: true };
+
+        // System State
+        let systemState = { state: 'unknown', active_profile: null };
+        let wizardStream = null;
+        let wizardProfileId = null;
 
         // --- CHART INITIALIZATION ---
         function initCharts() {
@@ -1267,9 +1366,258 @@
             socket.emit('request_profiles');
         });
 
+        // ==================== SYSTEM STATE & WIZARD ====================
+        socket.on('system_state_changed', (data) => {
+            systemState = data;
+            updateSystemStateBanner();
+        });
+
+        socket.on('system_state', (data) => {
+            systemState = data;
+            updateSystemStateBanner();
+        });
+
+        async function checkFirstRun() {
+            try {
+                const resp = await fetch('/api/system/first-run');
+                const data = await resp.json();
+
+                if (data.is_first_run || !data.has_complete_profile) {
+                    showFirstRunWizard();
+                } else {
+                    // Get current system state
+                    socket.emit('get_system_state');
+                }
+            } catch (e) {
+                console.log('First run check failed:', e);
+            }
+        }
+
+        function showFirstRunWizard() {
+            document.getElementById('firstRunWizard').style.display = 'flex';
+            document.querySelectorAll('.wizard-step').forEach(s => s.style.display = 'none');
+            document.getElementById('wizardStep1').style.display = 'block';
+        }
+
+        function wizardNextStep(step) {
+            document.querySelectorAll('.wizard-step').forEach(s => s.style.display = 'none');
+            document.getElementById('wizardStep' + step).style.display = 'block';
+
+            if (step === 3) {
+                startWizardCamera();
+            }
+        }
+
+        async function wizardCreateProfile() {
+            const name = document.getElementById('wizardProfileName').value.trim();
+            const errorEl = document.getElementById('wizardNameError');
+
+            if (!name) {
+                errorEl.textContent = 'Please enter a name';
+                errorEl.style.display = 'block';
+                return;
+            }
+
+            try {
+                const resp = await fetch('/api/profiles', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: name })
+                });
+                const result = await resp.json();
+
+                if (result.id) {
+                    wizardProfileId = result.id;
+                    errorEl.style.display = 'none';
+                    wizardNextStep(3);
+                } else {
+                    throw new Error(result.error || 'Failed to create profile');
+                }
+            } catch (e) {
+                errorEl.textContent = e.message;
+                errorEl.style.display = 'block';
+            }
+        }
+
+        async function startWizardCamera() {
+            const video = document.getElementById('wizardVideo');
+            const status = document.getElementById('wizardFaceStatus');
+
+            try {
+                wizardStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+                });
+                video.srcObject = wizardStream;
+                status.textContent = 'Camera ready - Position your face';
+                status.style.background = 'rgba(16,185,129,0.8)';
+            } catch (e) {
+                status.textContent = 'Camera error: ' + e.message;
+                status.style.background = 'rgba(239,68,68,0.8)';
+            }
+        }
+
+        async function wizardCaptureFace() {
+            const video = document.getElementById('wizardVideo');
+            const canvas = document.getElementById('wizardCanvas');
+            const status = document.getElementById('wizardFaceStatus');
+            const progress = document.getElementById('wizardProgress');
+            const progressBar = document.getElementById('wizardProgressBar');
+            const progressText = document.getElementById('wizardProgressText');
+            const captureBtn = document.getElementById('wizardCaptureBtn');
+
+            captureBtn.disabled = true;
+            captureBtn.textContent = 'Processing...';
+            progress.style.display = 'block';
+            progressBar.style.width = '30%';
+            progressText.textContent = 'Capturing face...';
+
+            try {
+                // Capture frame
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0);
+                const imageData = canvas.toDataURL('image/jpeg', 0.9);
+
+                progressBar.style.width = '60%';
+                progressText.textContent = 'Processing face data...';
+
+                // Send to server
+                const resp = await fetch(`/api/profiles/${wizardProfileId}/face/enroll`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image: imageData })
+                });
+                const result = await resp.json();
+
+                progressBar.style.width = '100%';
+
+                if (result.success) {
+                    progressText.textContent = 'Face enrolled successfully!';
+                    status.textContent = '✓ Face enrolled!';
+                    status.style.background = 'rgba(16,185,129,0.9)';
+
+                    // Complete signup in state manager
+                    await fetch('/api/system/signup/complete', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ profile_id: wizardProfileId })
+                    });
+
+                    // Stop camera
+                    if (wizardStream) {
+                        wizardStream.getTracks().forEach(t => t.stop());
+                        wizardStream = null;
+                    }
+
+                    // Show complete step
+                    document.getElementById('wizardCompleteName').textContent =
+                        document.getElementById('wizardProfileName').value.trim();
+                    setTimeout(() => wizardNextStep(4), 1000);
+                } else {
+                    throw new Error(result.error || 'Enrollment failed');
+                }
+            } catch (e) {
+                status.textContent = '✗ ' + e.message;
+                status.style.background = 'rgba(239,68,68,0.8)';
+                progressBar.style.width = '0%';
+                progressText.textContent = '';
+                progress.style.display = 'none';
+                captureBtn.disabled = false;
+                captureBtn.textContent = '📸 Capture Face';
+            }
+        }
+
+        function wizardComplete() {
+            document.getElementById('firstRunWizard').style.display = 'none';
+            socket.emit('request_profiles');
+            socket.emit('get_system_state');
+        }
+
+        function updateSystemStateBanner() {
+            const banner = document.getElementById('systemStateBanner');
+            const lockedIndicator = document.getElementById('lockedProfileIndicator');
+            const lockedName = document.getElementById('lockedProfileName');
+
+            // Update locked profile indicator in header
+            if (systemState && systemState.active_profile) {
+                lockedIndicator.style.display = 'inline-block';
+                lockedName.textContent = systemState.active_profile.name || 'Profile ' + systemState.active_profile.id;
+            } else {
+                lockedIndicator.style.display = 'none';
+            }
+
+            if (!systemState || systemState.state === 'active_profile_locked') {
+                banner.style.display = 'none';
+                return;
+            }
+
+            banner.style.display = 'block';
+
+            switch (systemState.state) {
+                case 'first_run':
+                    banner.style.background = '#fef3c7';
+                    banner.style.color = '#92400e';
+                    banner.innerHTML = '⚠️ First Run - Please create a profile to begin';
+                    break;
+                case 'sign_up':
+                    banner.style.background = '#dbeafe';
+                    banner.style.color = '#1e40af';
+                    banner.innerHTML = '📝 Signup in progress...';
+                    break;
+                case 'profile_select':
+                    banner.style.background = '#fef3c7';
+                    banner.style.color = '#92400e';
+                    banner.innerHTML = '👤 Please select a profile to continue';
+                    break;
+                case 'no_match_pause':
+                    banner.style.background = '#fed7aa';
+                    banner.style.color = '#c2410c';
+                    banner.innerHTML = '⚠️ Face not recognized - Posture detection paused';
+                    break;
+                case 'multi_person_blocked':
+                    banner.style.background = '#fee2e2';
+                    banner.style.color = '#dc2626';
+                    banner.innerHTML = '🚫 Multiple people detected - Cannot measure posture';
+                    break;
+                default:
+                    banner.style.display = 'none';
+            }
+        }
+
+        // Reset System Function
+        async function resetSystem() {
+            if (!confirm('⚠️ This will DELETE ALL PROFILES and their data. Are you sure?')) {
+                return;
+            }
+            if (!confirm('This action cannot be undone. Confirm reset?')) {
+                return;
+            }
+
+            try {
+                const resp = await fetch('/api/system/reset', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirm: true })
+                });
+                const result = await resp.json();
+
+                if (result.success) {
+                    alert('System reset complete. Setting up first profile...');
+                    showFirstRunWizard();
+                } else {
+                    alert('Reset failed: ' + (result.error || 'Unknown error'));
+                }
+            } catch (e) {
+                alert('Reset failed: ' + e.message);
+            }
+        }
+
         setInterval(() => { if (socket.connected) socket.emit('request_realtime'); }, 5000);
         document.addEventListener("DOMContentLoaded", () => {
             initCharts();
+            // Check for first run after a short delay
+            setTimeout(checkFirstRun, 1000);
         });
     </script>
 </body>

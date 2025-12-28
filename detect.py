@@ -124,6 +124,16 @@ try:
 except Exception as e:
     print(f"Face authenticator not available: {e}")
 
+# --- SYSTEM STATE MANAGER ---
+SYSTEM_STATE_AVAILABLE = False
+try:
+    from system_state_manager import (
+        get_system_state_manager, SystemState, SignUpStep, reset_state_manager
+    )
+    SYSTEM_STATE_AVAILABLE = True
+except Exception as e:
+    print(f"System state manager not available: {e}")
+
 # ====================================================
 # 4. STOP ANIMATION & DEFINE HELPERS
 # ====================================================
@@ -859,6 +869,22 @@ def detect_realtime(camera_id=0, debug=False, health_monitoring=True, bluetooth_
             print(f"Face Authenticator initialization failed: {e}")
             face_authenticator = None
 
+    # Initialize System State Manager
+    state_manager = None
+    if SYSTEM_STATE_AVAILABLE and profile_manager and face_authenticator:
+        try:
+            state_manager = get_system_state_manager(profile_manager, face_authenticator)
+            print(f"System State Manager initialized! Current state: {state_manager.current_state.value}")
+
+            # Check if we need to do first-run setup
+            if state_manager.current_state == SystemState.FIRST_RUN:
+                print("=== FIRST RUN: Please create a profile via the dashboard ===")
+                neo.fill_strip(25, 25, 0)  # Yellow - waiting for setup
+                neo.update_strip()
+        except Exception as e:
+            print(f"System State Manager initialization failed: {e}")
+            state_manager = None
+
     # Initialize Servers
     bluetooth_server = None
     if bluetooth_enabled and BLUETOOTH_SERVER_AVAILABLE:
@@ -916,8 +942,74 @@ def detect_realtime(camera_id=0, debug=False, health_monitoring=True, bluetooth_
             frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             h, w = frame.shape[:2]
 
-            # --- FACE VERIFICATION (runs periodically) ---
-            if face_authenticator and face_authenticator.enrolled_embedding is not None:
+            # ==================== STATE MACHINE PROCESSING ====================
+            allow_posture = True
+            allow_logging = True
+            state_message = ""
+
+            if state_manager and face_authenticator:
+                # Analyze frame for faces (multi-face detection)
+                face_results = face_authenticator.analyze_frame(frame)
+
+                # Process through state manager
+                state_result = state_manager.process_frame(frame, face_results)
+                allow_posture = state_result.get('allow_posture', False)
+                allow_logging = state_result.get('allow_logging', False)
+                state_message = state_result.get('message', '')
+                current_system_state = state_result.get('state', 'unknown')
+
+                # Draw all detected faces with colors
+                frame = face_authenticator.draw_all_faces(frame, face_results)
+
+                # Display system state and message
+                if current_system_state == 'first_run':
+                    cv2.putText(frame, "FIRST RUN - Create profile in dashboard",
+                               (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+                    neo.fill_strip(25, 25, 0)  # Yellow
+                    neo.update_strip()
+                elif current_system_state == 'sign_up':
+                    cv2.putText(frame, f"SIGNUP: {state_message}",
+                               (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 165, 0), 2)
+                    neo.fill_strip(0, 0, 25)  # Blue
+                    neo.update_strip()
+                elif current_system_state == 'profile_select':
+                    cv2.putText(frame, "Select a profile in dashboard",
+                               (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+                    neo.fill_strip(25, 25, 0)  # Yellow
+                    neo.update_strip()
+                elif current_system_state == 'multi_person_blocked':
+                    cv2.putText(frame, state_message,
+                               (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+                    cv2.putText(frame, "POSTURE DETECTION PAUSED",
+                               (20, h - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+                    # Red flashing for multiple people
+                    if (frame_count % 10) < 5:
+                        neo.fill_strip(50, 0, 0)
+                    else:
+                        neo.fill_strip(25, 0, 0)
+                    neo.update_strip()
+                elif current_system_state == 'no_match_pause':
+                    cv2.putText(frame, state_message,
+                               (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
+                    cv2.putText(frame, "POSTURE DETECTION PAUSED",
+                               (20, h - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
+                    neo.fill_strip(25, 10, 0)  # Orange
+                    neo.update_strip()
+                elif current_system_state == 'active_profile_locked':
+                    # Show verified status
+                    profile_name = state_manager.get_status().get('active_profile', {}).get('name', 'Unknown')
+                    cv2.putText(frame, f"Locked: {profile_name} - {state_message}",
+                               (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
+
+                # Skip to next frame if posture not allowed
+                if not allow_posture:
+                    cv2.imshow('Posture Detection', frame)
+                    if cv2.waitKey(1) & 0xFF == ord('q'):
+                        break
+                    continue
+
+            # Legacy face auth fallback (if state manager not available)
+            elif face_authenticator and face_authenticator.enrolled_embedding is not None:
                 verification_result = face_authenticator.verify_face(frame)
                 if verification_result['status'] not in ['skipped', 'locked']:
                     face_auth_status = verification_result
@@ -925,7 +1017,6 @@ def detect_realtime(camera_id=0, debug=False, health_monitoring=True, bluetooth_
                 elif verification_result['status'] == 'locked':
                     face_auth_status['authenticated'] = True
 
-                # Draw face bounding box if detected recently
                 if face_auth_status.get('bbox') and (time.time() - last_face_auth_display) < 3:
                     frame = face_authenticator.draw_face_box(
                         frame,
@@ -933,39 +1024,33 @@ def detect_realtime(camera_id=0, debug=False, health_monitoring=True, bluetooth_
                         face_auth_status['authenticated']
                     )
 
-                # Display authentication status
                 auth_color = (0, 255, 0) if face_auth_status['authenticated'] else (0, 0, 255)
-                auth_text = "🔐 Verified" if face_auth_status['authenticated'] else "⚠ Not Verified"
+                auth_text = "Verified" if face_auth_status['authenticated'] else "Not Verified"
                 cv2.putText(frame, auth_text, (w - 150, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, auth_color, 2)
 
+                if not face_auth_status.get('authenticated', True):
+                    cv2.putText(frame, "Posture detection paused - Face not verified",
+                               (20, h - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
+                    neo.fill_strip(25, 25, 0)
+                    neo.update_strip()
+                    cv2.imshow('Posture Detection', frame)
+                    if cv2.waitKey(1) & 0xFF == ord('q'):
+                        break
+                    continue
+
+            # ==================== POSTURE DETECTION ====================
             results = pose.process(frame_rgb)
-
-            # Skip posture processing if face not authenticated (and face auth is enabled)
-            skip_posture_processing = (
-                face_authenticator is not None and
-                face_authenticator.enrolled_embedding is not None and
-                not face_auth_status.get('authenticated', True)
-            )
-
-            if skip_posture_processing:
-                # Show "waiting for authentication" message
-                cv2.putText(frame, "Posture detection paused - Face not verified",
-                           (20, h - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
-                neo.fill_strip(25, 25, 0)  # Yellow - waiting
-                neo.update_strip()
-                cv2.imshow('Posture Detection', frame)
-                if cv2.waitKey(1) & 0xFF == ord('q'):
-                    break
-                continue
 
             if results.pose_landmarks:
                 mp_drawing.draw_landmarks(frame, results.pose_landmarks, mp_pose.POSE_CONNECTIONS)
                 keypoints = converter.convert(results.pose_landmarks, w, h)
                 class_name, confidence, is_correct = detector.predict(keypoints, debug=debug)
                 is_wrong = class_name and class_name.startswith('W')
-                
+
+                # Only update health monitor and log data if allowed by state manager
                 if health_monitoring and class_name:
-                    health_monitor.update_posture(class_name, confidence)
+                    if allow_logging:
+                        health_monitor.update_posture(class_name, confidence)
                     alarm_info = health_monitor.check_alarms()
                     current_time = time.time()
                     if 'previous_state' not in locals(): previous_state = 'NORMAL'

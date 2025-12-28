@@ -57,61 +57,178 @@ class FaceAuthenticator:
         if config:
             self.config.update(config)
         
-        # Initialize MediaPipe Face Mesh
+        # Initialize MediaPipe Face Mesh - support up to 5 faces for multi-person detection
         self.mp_face_mesh = mp.solutions.face_mesh
         self.face_mesh = self.mp_face_mesh.FaceMesh(
             static_image_mode=False,
-            max_num_faces=1,
+            max_num_faces=5,  # Detect up to 5 faces
             refine_landmarks=True,
             min_detection_confidence=self.config['min_face_confidence'],
             min_tracking_confidence=0.5
         )
-        
+
         # State tracking
         self.enrolled_embedding: Optional[np.ndarray] = None
         self.last_verification_time: float = 0
         self.is_authenticated: bool = False
         self.auth_lock_time: float = 0
-        
+
         # Temporal smoothing - sliding window
         self.auth_history = deque(maxlen=self.config['temporal_window_size'])
         self.winning_index = 0  # Counts consecutive successful matches
-        
+
+        # Multi-face tracking
+        self.last_matched_bbox: Optional[Tuple[int, int, int, int]] = None
+
         # Drawing utilities
         self.mp_drawing = mp.solutions.drawing_utils
         self.mp_drawing_styles = mp.solutions.drawing_styles
     
     def detect_face(self, frame) -> Tuple[bool, Optional[object], Optional[Tuple]]:
         """
-        Detect face in frame and return landmarks.
+        Detect face in frame and return landmarks (first face only).
         Returns: (face_detected, landmarks, bounding_box)
         """
         if frame is None:
             return False, None, None
-        
+
         # Convert BGR to RGB
         rgb_frame = frame[:, :, ::-1] if len(frame.shape) == 3 else frame
-        
+
         results = self.face_mesh.process(rgb_frame)
-        
+
         if not results.multi_face_landmarks:
             return False, None, None
-        
+
         landmarks = results.multi_face_landmarks[0]
-        
+
         # Calculate bounding box
         h, w = frame.shape[:2]
         x_coords = [lm.x * w for lm in landmarks.landmark]
         y_coords = [lm.y * h for lm in landmarks.landmark]
-        
+
         bbox = (
             int(min(x_coords)),
             int(min(y_coords)),
             int(max(x_coords)),
             int(max(y_coords))
         )
-        
+
         return True, landmarks, bbox
+
+    def detect_all_faces(self, frame) -> List[Dict]:
+        """
+        Detect all faces in frame and return landmarks for each.
+        Returns: List of dicts with {landmarks, bbox, embedding}
+        """
+        if frame is None:
+            return []
+
+        # Convert BGR to RGB
+        rgb_frame = frame[:, :, ::-1] if len(frame.shape) == 3 else frame
+
+        results = self.face_mesh.process(rgb_frame)
+
+        if not results.multi_face_landmarks:
+            return []
+
+        h, w = frame.shape[:2]
+        faces = []
+
+        for landmarks in results.multi_face_landmarks:
+            # Calculate bounding box
+            x_coords = [lm.x * w for lm in landmarks.landmark]
+            y_coords = [lm.y * h for lm in landmarks.landmark]
+
+            bbox = (
+                int(min(x_coords)),
+                int(min(y_coords)),
+                int(max(x_coords)),
+                int(max(y_coords))
+            )
+
+            # Extract embedding
+            embedding = self.extract_embedding(landmarks)
+
+            faces.append({
+                'landmarks': landmarks,
+                'bbox': bbox,
+                'embedding': embedding
+            })
+
+        return faces
+
+    def analyze_frame(self, frame) -> Dict:
+        """
+        Analyze frame for multiple faces and match against enrolled face.
+
+        Returns:
+            Dict with:
+                - faces_detected: int
+                - matched_face: bool (True if exactly one match found)
+                - match_similarity: float (best match similarity)
+                - face_bboxes: list of all face bounding boxes
+                - matched_bbox: bbox of the matched face (or None)
+                - best_match_index: index of best matching face (or -1)
+        """
+        result = {
+            'faces_detected': 0,
+            'matched_face': False,
+            'match_similarity': 0.0,
+            'face_bboxes': [],
+            'matched_bbox': None,
+            'best_match_index': -1,
+            'all_similarities': []
+        }
+
+        faces = self.detect_all_faces(frame)
+        result['faces_detected'] = len(faces)
+        result['face_bboxes'] = [f['bbox'] for f in faces]
+
+        if len(faces) == 0 or self.enrolled_embedding is None:
+            return result
+
+        # Compare all faces against enrolled embedding
+        similarities = []
+        for face in faces:
+            if face['embedding'] is not None:
+                sim = self.compute_similarity(self.enrolled_embedding, face['embedding'])
+                similarities.append(sim)
+            else:
+                similarities.append(0.0)
+
+        result['all_similarities'] = similarities
+
+        # Find best match above threshold
+        threshold = self.config['similarity_threshold']
+        matches_above_threshold = [(i, s) for i, s in enumerate(similarities) if s >= threshold]
+
+        if len(matches_above_threshold) == 1:
+            # Exactly one match - this is the ideal case
+            best_idx, best_sim = matches_above_threshold[0]
+            result['matched_face'] = True
+            result['match_similarity'] = best_sim
+            result['matched_bbox'] = faces[best_idx]['bbox']
+            result['best_match_index'] = best_idx
+            self.last_matched_bbox = faces[best_idx]['bbox']
+        elif len(matches_above_threshold) > 1:
+            # Multiple matches - ambiguous, pick best but flag it
+            best_idx, best_sim = max(matches_above_threshold, key=lambda x: x[1])
+            result['matched_face'] = True  # We found a match
+            result['match_similarity'] = best_sim
+            result['matched_bbox'] = faces[best_idx]['bbox']
+            result['best_match_index'] = best_idx
+            result['ambiguous'] = True  # Flag ambiguity
+            self.last_matched_bbox = faces[best_idx]['bbox']
+        else:
+            # No matches above threshold
+            # Find best similarity anyway for display purposes
+            if similarities:
+                best_idx = np.argmax(similarities)
+                result['match_similarity'] = similarities[best_idx]
+                result['best_match_index'] = best_idx
+
+        return result
     
     def extract_embedding(self, landmarks) -> Optional[np.ndarray]:
         """
@@ -298,6 +415,48 @@ class FaceAuthenticator:
         label = "Authenticated" if authenticated else "Not Authenticated"
         cv2.putText(frame, label, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX,
                     0.5, color, 2)
+
+        return frame
+
+    def draw_all_faces(self, frame, face_results: Dict):
+        """
+        Draw all detected faces with appropriate colors.
+
+        Args:
+            frame: The video frame
+            face_results: Results from analyze_frame()
+
+        Returns:
+            Frame with face boxes drawn
+        """
+        if frame is None:
+            return frame
+
+        import cv2
+
+        face_bboxes = face_results.get('face_bboxes', [])
+        matched_idx = face_results.get('best_match_index', -1)
+        matched_face = face_results.get('matched_face', False)
+        similarities = face_results.get('all_similarities', [])
+
+        for i, bbox in enumerate(face_bboxes):
+            x1, y1, x2, y2 = bbox
+
+            if i == matched_idx and matched_face:
+                # This is the matched face - green
+                color = (0, 255, 0)
+                label = f"Matched: {similarities[i]:.0%}"
+                thickness = 3
+            else:
+                # Unmatched face - red
+                color = (0, 0, 255)
+                sim_text = f"{similarities[i]:.0%}" if i < len(similarities) else "?"
+                label = f"Other: {sim_text}"
+                thickness = 2
+
+            cv2.rectangle(frame, (x1, y1), (x2, y2), color, thickness)
+            cv2.putText(frame, label, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX,
+                       0.5, color, 2)
 
         return frame
 

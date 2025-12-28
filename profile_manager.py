@@ -170,6 +170,15 @@ class ProfileManager:
         count = cursor.fetchone()['count']
         conn.close()
         return count
+
+    def has_any_complete_profile(self) -> bool:
+        """Check if there's at least one profile with face enrolled."""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) as count FROM profiles WHERE face_embedding IS NOT NULL")
+        count = cursor.fetchone()['count']
+        conn.close()
+        return count > 0
     
     def can_create_profile(self) -> bool:
         """Check if a new profile can be created (max 5)."""
@@ -413,6 +422,84 @@ class ProfileManager:
         """Check if a profile has a face enrolled."""
         embedding = self.get_face_embedding(profile_id)
         return embedding is not None and len(embedding) > 0
+
+    def is_profile_complete(self, profile_id: int) -> bool:
+        """
+        Check if a profile is complete (has face enrolled).
+        In the new state machine, face enrollment is mandatory.
+
+        Args:
+            profile_id: The profile ID to check
+
+        Returns:
+            True if profile exists and has face enrolled
+        """
+        profile = self.get_profile(profile_id)
+        if not profile:
+            return False
+        return self.is_face_enrolled(profile_id)
+
+    def get_complete_profiles(self) -> List[Dict]:
+        """
+        Get all profiles that have face enrollment completed.
+
+        Returns:
+            List of complete profiles
+        """
+        all_profiles = self.get_all_profiles()
+        return [p for p in all_profiles if p.get('has_face_enrollment', False)]
+
+    def has_any_complete_profile(self) -> bool:
+        """Check if there's at least one complete profile."""
+        return len(self.get_complete_profiles()) > 0
+
+    def reset_all_profiles(self) -> bool:
+        """
+        Delete all profiles and their data.
+        This is used for system reset functionality.
+
+        Returns:
+            True if successful
+        """
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+
+            # Delete all profiles
+            cursor.execute("DELETE FROM profiles")
+            conn.commit()
+            conn.close()
+
+            # Reset active profile
+            self.active_profile_id = None
+            self.active_profile = None
+
+            # Notify callbacks
+            for callback in self._callbacks:
+                try:
+                    callback(None)
+                except Exception as e:
+                    print(f"Error in profile callback: {e}")
+
+            print("All profiles deleted - system reset complete")
+            return True
+        except Exception as e:
+            print(f"Error resetting profiles: {e}")
+            return False
+
+    def get_first_incomplete_profile(self) -> Optional[Dict]:
+        """
+        Get the first profile that doesn't have face enrolled.
+        Useful for resuming signup after interruption.
+
+        Returns:
+            Profile dict or None
+        """
+        all_profiles = self.get_all_profiles()
+        for p in all_profiles:
+            if not p.get('has_face_enrollment', False):
+                return p
+        return None
 
 
 # Convenience function to get the singleton instance
